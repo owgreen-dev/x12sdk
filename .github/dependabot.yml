@@ -1,0 +1,11 @@
+# Opens a pull request when a pinned GitHub Action has a new release, so the
+# commit-SHA pins in .github/workflows stay current.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]

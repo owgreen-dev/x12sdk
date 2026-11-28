@@ -42,6 +42,31 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO
 
 from .io import X12ModelReader
 
+# Spreadsheets read a cell that starts with one of these as a formula
+# (CWE-1236, CSV injection). X12 text allows =, + and - in names and
+# free text, so a crafted file could otherwise run a formula in Excel.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+
+
+def spreadsheet_safe(value: Any) -> Any:
+    """
+    ``value``, made safe to open in a spreadsheet.
+
+    A text value starting with ``=``, ``+``, ``-``, ``@``, a tab or a carriage
+    return is prefixed with an apostrophe, so Excel, LibreOffice and Google
+    Sheets show it as text instead of running it as a formula. Numbers, and
+    text that is a plain number such as ``-12.50``, are returned unchanged.
+    """
+    if (
+        isinstance(value, str)
+        and value.startswith(_FORMULA_PREFIXES)
+        and not _PLAIN_NUMBER.fullmatch(value)
+    ):
+        return "'" + value
+    return value
+
+
 #: The columns of an 835 row, one row per paid service line, in order.
 REMITTANCE_COLUMNS: Sequence[str] = (
     "transaction_set",
@@ -423,10 +448,14 @@ def to_dataframe(source):
     return pd.DataFrame.from_records(rows, columns=list(_columns_for(rows)))
 
 
-def write_csv(source, out: TextIO) -> int:
+def write_csv(source, out: TextIO, escape_formulas: bool = True) -> int:
     """
     Writes the service-line rows of ``source`` as CSV to ``out``.
 
+    :param escape_formulas: Prefix text that a spreadsheet would run as a
+        formula with an apostrophe (see :func:`spreadsheet_safe`). Leave it on
+        for any file you did not create yourself; turn it off only when the
+        CSV goes to a program, not a spreadsheet.
     :return: The number of rows written, not counting the header.
     """
     rows = read_lines(source)
@@ -435,7 +464,12 @@ def write_csv(source, out: TextIO) -> int:
     )
     writer.writeheader()
     for row in rows:
-        writer.writerow({k: "" if v is None else v for k, v in row.items()})
+        writer.writerow(
+            {
+                k: "" if v is None else (spreadsheet_safe(v) if escape_formulas else v)
+                for k, v in row.items()
+            }
+        )
     return len(rows)
 
 

@@ -274,6 +274,17 @@ def set_member_2100d_to_2100g_loop(
     * Loop 2100F - Member Custodial Parent
     * Loop 2100G - Member Responsible Person
     """
+    # NM1*36 is also the qualifier of the COB related entity loop 2330. Every
+    # matching handler runs, in function-name order, and set_cob_related_entity_loop
+    # runs first and moves the context to 2330 (or finds it already in 2320 or 2330).
+    # The 2100D to 2100G loops precede the coverage, so a COB loop context means
+    # this segment belongs to 2330 and must not open a member entity loop.
+    if context.loop_name in (
+        TransactionLoops.MEMBER_COVERAGE_COB,
+        TransactionLoops.MEMBER_COVERAGE_COB_RELATED_ENTITY,
+    ):
+        return
+
     member_loop = _get_member(context)
 
     entity_identifier = segment_data.get("entity_identifier_code")
@@ -288,10 +299,14 @@ def set_member_2100d_to_2100g_loop(
     else:
         raise ValueError(f"Unable to parse entity identifier {entity_identifier}")
 
-    if loop_name == TransactionLoops.MEMBER_EMPLOYER:
-        # Loop 2100D repeats: a member may list up to three employers, and
-        # the model declares it List[Loop2100D]. Assigning here kept only the
-        # last one. The other three entity loops occur once and stay dicts.
+    if loop_name in (
+        TransactionLoops.MEMBER_EMPLOYER,
+        TransactionLoops.MEMBER_SCHOOL,
+        TransactionLoops.MEMBER_RESPONSIBLE_PERSON,
+    ):
+        # Loops 2100D, 2100E and 2100G repeat, and the models declare them as
+        # lists. Assigning here kept only the last occurrence. Loop 2100F
+        # occurs once and stays a dict.
         member_loop.setdefault(loop_name, []).append({})
         context.set_loop_context(loop_name, member_loop[loop_name][-1])
     else:
@@ -384,7 +399,7 @@ def set_provider_information_loop(
         coverage[TransactionLoops.MEMBER_COVERAGE_PROVIDER_INFORMATION] = []
 
     coverage[TransactionLoops.MEMBER_COVERAGE_PROVIDER_INFORMATION].append(
-        {"per_segment": []}
+        {"per_segment": [], "n3_segment": []}
     )
 
     provider_information = coverage[
@@ -469,9 +484,12 @@ def set_member_reporting_categories_loop(
     :param segment_data: The current segment's data
     """
 
+    # After the N1 of a category the context is loop 2750, so a further LX
+    # (the next occurrence of loop 2700) arrives from there as well.
     if context.loop_name not in (
         TransactionLoops.MEMBER_LEVEL_DETAIL,
         TransactionLoops.MEMBER_REPORTING_CATEGORIES,
+        TransactionLoops.MEMBER_REPORTING_CATEGORY,
     ):
         return
 
