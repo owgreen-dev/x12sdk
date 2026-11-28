@@ -8,7 +8,7 @@ best explored from a parsed file, or with `x12sdk -m -p file`.
 
 ```{eval-rst}
 .. automodule:: x12sdk.tables
-   :members: iter_lines, read_lines, to_dataframe, write_csv, remittance_lines, claim_lines, REMITTANCE_COLUMNS, CLAIM_COLUMNS
+   :members: iter_lines, read_lines, to_dataframe, write_csv, spreadsheet_safe, remittance_lines, claim_lines, REMITTANCE_COLUMNS, CLAIM_COLUMNS
 ```
 
 ## Validation
