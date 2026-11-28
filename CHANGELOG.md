@@ -4,7 +4,7 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
-## Unreleased
+## 2.4.1 — 2026-11-28
 
 ### Added
 - **A browser playground** (`playground/`, published as a Hugging Face
@@ -25,6 +25,9 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   secret). `glama.json` names the maintainer for the Glama directory.
 
 ### Fixed
+The four fixes below were contributed by [jcc004](https://github.com/jcc004)
+(#27, #28, #29, #30).
+
 - **A subscriber loop with HL04 = 1 that carries its own detail segments no
   longer crashes or loses its place.** The 270, 271 and every 837 parser set
   the current patient only when HL04 was 0, so such a subscriber raised a raw
