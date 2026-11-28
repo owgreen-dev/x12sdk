@@ -32,6 +32,22 @@ def test_the_worker_installs_the_released_version():
     assert pinned == __version__
 
 
+def test_the_page_has_a_strict_content_security_policy():
+    page = (PLAYGROUND / "index.html").read_text()
+    policy = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', page)
+    assert policy, "index.html must declare a Content-Security-Policy"
+    directives = dict(
+        d.strip().split(" ", 1) for d in policy.group(1).split(";") if d.strip()
+    )
+    assert directives["default-src"] == "'none'"
+    assert directives["script-src"] == "'self'"
+    assert directives["object-src"] == "'none'"
+    assert directives["base-uri"] == "'none'"
+    # 'self' scripts only: the page's code lives in app.js, not inline
+    assert re.findall(r"<script\b[^>]*>", page) == ['<script src="app.js">']
+    assert (PLAYGROUND / "app.js").is_file()
+
+
 def test_the_space_card_links_the_dataset():
     card = (PLAYGROUND / "README.md").read_text()
     assert "sdk: static" in card

@@ -16,6 +16,15 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   `write_csv(..., escape_formulas=False)` keeps the old output for programs
   that read the CSV, and the new `x12sdk.tables.spreadsheet_safe` applies the
   rule to one value. `read_lines` and `to_dataframe` are unchanged.
+- **The playground declares a strict Content Security Policy**: it runs only
+  its own scripts (moved from inline into `app.js`), and the page may not load
+  or send anything to another site, so injected content could neither run nor
+  send data anywhere. The Python runtime still loads in its worker from the
+  pinned Pyodide CDN and PyPI.
+- **Workflows pin every GitHub Action to a commit SHA**, so a moved tag cannot
+  change what runs in CI or the release; Dependabot opens a pull request when
+  a pinned action has a new release. Continuous integration also declares a
+  read-only token.
 
 ## 2.4.1 — 2026-11-28
 
