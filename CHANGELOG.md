@@ -4,6 +4,19 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
+## Unreleased
+
+### Security
+- **CSV output no longer lets a spreadsheet run file text as a formula**
+  (CWE-1236, CSV injection). X12 names and free text may start with `=`, `+`,
+  `-` or `@`, so a crafted 835 or 837 could put a formula such as
+  `=HYPERLINK(...)` into the CSV from `write_csv`, `x12sdk-table` or the
+  playground's download, where Excel or LibreOffice would run it on opening.
+  Such text is now prefixed with an apostrophe; plain numbers are unchanged.
+  `write_csv(..., escape_formulas=False)` keeps the old output for programs
+  that read the CSV, and the new `x12sdk.tables.spreadsheet_safe` applies the
+  rule to one value. `read_lines` and `to_dataframe` are unchanged.
+
 ## 2.4.1 — 2026-11-28
 
 ### Added

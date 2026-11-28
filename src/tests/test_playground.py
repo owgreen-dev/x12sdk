@@ -82,6 +82,26 @@ def test_large_tables_show_a_preview_but_download_everything():
     assert len(table["csv"].splitlines()) == table["total"] + 1
 
 
+def test_the_csv_download_does_not_let_a_spreadsheet_run_a_formula():
+    text = call("sample", "835", 1, 1)["ok"]
+    text = re.sub(
+        r"NM1\*QC\*1\*[^*]+\*", 'NM1*QC*1*=HYPERLINK("http://x")*', text, count=1
+    )
+    table = call("inspect", text)["ok"]["table"]
+    column = table["columns"].index("patient_last_name")
+    # the page shows the value as it is; only the CSV is escaped
+    assert table["rows"][0][column] == '=HYPERLINK("http://x")'
+    assert "'=HYPERLINK" in table["csv"]
+    assert "\n=HYPERLINK" not in table["csv"] and ",=HYPERLINK" not in table["csv"]
+
+
+def test_the_playground_escapes_csv_cells_like_the_library():
+    from x12sdk.tables import spreadsheet_safe
+
+    for value in ("=1", "+1", "-1", "-12.50", "@A", "\t=1", "-", "SMITH", ""):
+        assert app._csv_cell(value) == spreadsheet_safe(value)
+
+
 @pytest.mark.parametrize("claim_type", app.PAIR_TYPES)
 def test_a_pair_matches_every_claim(claim_type):
     made = call("pair", claim_type, 3, 20, 0.3)["ok"]

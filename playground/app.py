@@ -11,6 +11,7 @@ anywhere, which is why the page can say so.
 import csv
 import io
 import json
+import re
 from dataclasses import asdict
 
 from x12sdk import __version__
@@ -56,13 +57,25 @@ def _cell(value):
     return "" if value is None else str(value)
 
 
+# Mirrors x12sdk.tables.spreadsheet_safe (added after 2.4.1, which the Space
+# runs): text a spreadsheet would run as a formula gets a leading apostrophe.
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+_PLAIN_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+
+
+def _csv_cell(text):
+    if text.startswith(_FORMULA_PREFIXES) and not _PLAIN_NUMBER.fullmatch(text):
+        return "'" + text
+    return text
+
+
 def _table(columns, rows):
     """Columns, the first rows for the page, and every row as CSV."""
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(columns)
     cells = [[_cell(row.get(c)) for c in columns] for row in rows]
-    writer.writerows(cells)
+    writer.writerows([[_csv_cell(cell) for cell in row] for row in cells])
     return {
         "columns": list(columns),
         "rows": cells[:ROWS_SHOWN],
