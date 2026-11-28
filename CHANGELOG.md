@@ -4,7 +4,29 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
-## Unreleased
+## 2.4.2 — 2026-11-28
+
+### Security
+- **CSV output no longer lets a spreadsheet run file text as a formula**
+  (CWE-1236, CSV injection). X12 names and free text may start with `=`, `+`,
+  `-` or `@`, so a crafted 835 or 837 could put a formula such as
+  `=HYPERLINK(...)` into the CSV from `write_csv`, `x12sdk-table` or the
+  playground's download, where Excel or LibreOffice would run it on opening.
+  Such text is now prefixed with an apostrophe; plain numbers are unchanged.
+  `write_csv(..., escape_formulas=False)` keeps the old output for programs
+  that read the CSV, and the new `x12sdk.tables.spreadsheet_safe` applies the
+  rule to one value. `read_lines` and `to_dataframe` are unchanged.
+- **The playground declares a strict Content Security Policy**: it runs only
+  its own scripts (moved from inline into `app.js`), and the page may not load
+  or send anything to another site, so injected content could neither run nor
+  send data anywhere. The Python runtime still loads in its worker from the
+  pinned Pyodide CDN and PyPI.
+- **Workflows pin every GitHub Action to a commit SHA**, so a moved tag cannot
+  change what runs in CI or the release; Dependabot opens a pull request when
+  a pinned action has a new release. Continuous integration also declares a
+  read-only token.
+
+## 2.4.1 — 2026-11-28
 
 ### Added
 - **A browser playground** (`playground/`, published as a Hugging Face
@@ -25,6 +47,9 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   secret). `glama.json` names the maintainer for the Glama directory.
 
 ### Fixed
+The four fixes below were contributed by [jcc004](https://github.com/jcc004)
+(#27, #28, #29, #30).
+
 - **A subscriber loop with HL04 = 1 that carries its own detail segments no
   longer crashes or loses its place.** The 270, 271 and every 837 parser set
   the current patient only when HL04 was 0, so such a subscriber raised a raw
@@ -43,6 +68,58 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   count mismatch. They are now kept and round-trip. `trn_segment` is
   optional on the 2200D and 2200E loops, so a claim without a TRN is
   accepted; `trace_number` returns None for it.
+- **271: well-formed AAA03, AAA04 and EB03 code values are accepted.** These
+  fields were limited to fixed lists, one copy per loop for AAA03 and AAA04,
+  so a valid code outside a list (for example `72` or `73` in AAA03, `A8` in
+  EB03) failed the whole transaction. Each list is now defined once, in
+  `x12sdk.v5010.code_tables`, and gains `72` and `73` (AAA03) and `A8` (EB03).
+  AAA03 and AAA04 also accept any other value of the right length. EB03 on
+  the 271 and EQ01 on the 270 (the same service type code) accept, in each
+  repetition, a known code, any other value of one or two characters, or an
+  empty repetition (`30^`, `2^^30`), and the file serializes back byte for
+  byte; a value longer than two characters, or an element empty throughout,
+  is still rejected. Parsed values are plain strings, unchanged from the
+  released version. Inputs rejected before are accepted; nothing accepted
+  before changes, and the nested enum names on the segment classes still
+  resolve.
+- **837P: a REF in loop 2310D (supervising provider) failed the
+  transaction.** `Loop2310DRefSegment` was built on the name segment instead
+  of the reference segment, so every REF there was rejected. Files with such
+  a REF are accepted now; nothing accepted before changes.
+- **A file with a missing, repeated or misplaced segment, or a segment with an
+  empty first element, now fails with `X12ParseException`** instead of a bare
+  `KeyError`, `TypeError`, `AttributeError` or `LookupError`. The message names
+  the segment, the loop being built and the current HL, and includes the
+  original exception type and text. A repeated `BPR` in an 835 is reported as
+  a validation error saying the segment is repeated, instead of an
+  `AttributeError`. Behaviour
+  visible to users changed only for inputs that previously raised a raw
+  exception; valid files read and write exactly as before.
+- **Segments of valid loops were dropped, or opened the wrong loop, without
+  an error.** Each case below now parses and writes back unchanged; no model
+  class or field changes name or type unless stated.
+  - 4010 837P (`004010X098A1`): the responsible party loop 2010BC (`NM1*QD`)
+    and the card holder loop 2010BD (`NM1*AO`) were never routed, because
+    their handlers were not named like the other loop handlers. The other
+    payer supervising provider loop 2330H (`NM1*DQ`) was not routed either.
+  - 4010 837I (`004010X096A1`): loop 2010BD (`NM1*QD`), the service facility
+    qualifiers `77`, `LI` and `TL` in 2310E, and loop 2330H (`NM1*FA`, whose
+    handler also named a constant that does not exist) were not routed. An
+    `NM1*QC` inside an other subscriber loop replaced the dependent's own
+    patient name loop 2010CA and could stop the claim parsing.
+  - 5010 837P and 837D: the pay-to plan loop 2010AC (`REF*2U`, `FY`, `NF`)
+    used the billing provider's REF segment class, which rejected those
+    qualifiers. It now uses its own class, which also keeps the earlier `EI`,
+    `SY`, `0B` and `1G`, so nothing that parsed before is rejected. 5010 837I:
+    2010AC also accepts `REF*EI`. These allowed lists are leniency that could
+    not be checked against the rules in this repository.
+  - 271 5010: a contact segment `PER` after the information source name
+    (loop 2100A) was dropped; `Loop2100A` gains `per_segment`, up to three
+    (the limit of three could not be checked against the rules in this
+    repository). Model dumps of 2100A now include `per_segment: []` when there
+    is no PER.
+  - 834 5010: `NM1*36` inside a coordination of benefits loop 2320 also
+    opened a member employer loop 2100D. It now stays in 2330 only.
 - **276: service lines after the first are no longer lost, and a subscriber
   with HL04 = 1 that carries its own claims no longer crashes.** At the
   subscriber (2200D) and dependent (2200E) levels the second and later
