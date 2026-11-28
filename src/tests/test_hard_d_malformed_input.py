@@ -231,3 +231,42 @@ def test_malformed_file_gives_a_clean_error(transaction_set, fault):
         f"{len(escaped)} of {total} cases raised a raw exception; first five:\n"
         + "\n".join(escaped[:5])
     )
+
+
+# --- the error message carries no file content ------------------------------------
+
+_MARK = "PHIMARKER"
+
+
+def _marked_variants(text: str) -> Iterator[str]:
+    """The file with one segment's elements all replaced by a marker, segment by segment."""
+    segments = text.split("~")
+    for index in range(3, len(segments) - 3):
+        parts = segments[index].split("*")
+        if len(parts) > 1:
+            marked = [parts[0]] + [f"{_MARK}{n}" for n in range(1, len(parts))]
+            yield "~".join(
+                segments[:index] + ["*".join(marked)] + segments[index + 1 :]
+            )
+
+
+@pytest.mark.parametrize("kind", ["270", "271", "276", "277", "837p"])
+def test_a_parse_error_does_not_quote_the_file(kind):
+    """Files carry PHI, so X12ParseException names the segment, loop and HL only."""
+    from x12sdk import generate
+
+    text = getattr(generate, f"generate_{kind}")(seed=1)
+    raised = 0
+    for variant in _marked_variants(text):
+        try:
+            with X12ModelReader(variant) as reader:
+                list(reader.models())
+        except X12ParseException as error:
+            raised += 1
+            assert _MARK not in str(error)
+            assert error.__cause__ is not None
+        except (ValidationError, ValueError):
+            pass
+    if kind == "271":
+        # a marked HL number reaches the parser before validation; make sure it was exercised
+        assert raised > 0

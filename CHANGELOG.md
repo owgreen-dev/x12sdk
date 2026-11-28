@@ -6,6 +6,15 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Security
+- **`X12ParseException` messages no longer quote the file.** 3.0.0 said the
+  message named the segment, loop and HL "but not the file's content". It
+  could still include the HL number exactly as written, even when a
+  malformed file put other text there, and the original error's text, which
+  can quote a value. Files carry PHI, and error messages end up in logs. The
+  HL number is now shown only when it is a plain number, and the original
+  error is named by type only; it is still attached as `__cause__`.
+
 ## 3.0.0 — 2026-11-28
 
 Loops and segments that the implementation guides let repeat are now lists in

@@ -336,13 +336,25 @@ class X12Parser(ABC):
                 # parser fails with a bare KeyError, TypeError or AttributeError
                 # that names no segment. The cause is not asserted here: a defect
                 # in the parser on valid input would land here too.
+                # The message must not carry file content (it may be PHI): the
+                # HL number appears only when it is a plain number, and the
+                # original error, whose text can quote a value, is kept as
+                # __cause__ and named by type only.
                 hl_segment = self._context.hl_segment or {}
+                hl_id = hl_segment.get("hierarchical_id_number")
+                hl_text = (
+                    hl_id
+                    if isinstance(hl_id, str) and re.fullmatch(r"\d{1,12}", hl_id)
+                    else "not a plain number"
+                    if hl_id
+                    else None
+                )
                 msg = (
                     f"Could not place {segment_name} segment in the transaction; "
                     f"the input is probably malformed. "
                     f"Current loop: {self._context.loop_name}, "
-                    f"current HL: {hl_segment.get('hierarchical_id_number')}. "
-                    f"Original error: {type(e).__name__}: {e}"
+                    f"current HL: {hl_text}. "
+                    f"Original error: {type(e).__name__} (see __cause__)"
                 )
                 raise X12ParseException(msg) from e
 
