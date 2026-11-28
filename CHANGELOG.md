@@ -43,6 +43,22 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   count mismatch. They are now kept and round-trip. `trn_segment` is
   optional on the 2200D and 2200E loops, so a claim without a TRN is
   accepted; `trace_number` returns None for it.
+- **276: service lines after the first are no longer lost, and a subscriber
+  with HL04 = 1 that carries its own claims no longer crashes.** At the
+  subscriber (2200D) and dependent (2200E) levels the second and later
+  service lines were nested inside the previous line, so a claim with two or
+  more lines failed with an SE segment count mismatch; they are now kept as
+  siblings under the claim. A subscriber with HL04 = 1 and its own claims
+  raised a raw `AttributeError` or attached its claims to an earlier
+  subscriber; the subscriber is now the current patient until a dependent
+  loop starts. A service line with no TRN before it is refused with a
+  `ValueError` that names SVC and TRN; it was a `ValidationError` (SE count)
+  or a raw `AttributeError` before, and the new error comes from the parser
+  itself, so code that catches `ValidationError` will not see it. The 277
+  parser gets the same subscriber change: a subscriber with HL04 = 1 is the
+  current patient until a dependent loop starts, so a 277 whose such
+  subscriber carries its own TRN or STC, rejected with an SE count error
+  before, is now accepted. The 277 service-line fix is the entry above.
 
 ## 2.4.0 — 2026-11-22
 
