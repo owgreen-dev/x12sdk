@@ -4,7 +4,7 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
-## Unreleased
+## 2.4.2 — 2026-11-28
 
 ### Security
 - **CSV output no longer lets a spreadsheet run file text as a formula**
