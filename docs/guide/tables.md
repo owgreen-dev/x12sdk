@@ -69,6 +69,14 @@ you, outcomes included, see [Pairs and matching](matching.md).
   columns differ; filter `read_lines` on `transaction_set` to split it.
 - **5010 only.** A 4010 file is reported as unsupported rather than read
   wrongly.
+- **The CSV is safe to open in a spreadsheet.** X12 text may start with `=`,
+  `+`, `-` or `@`, which Excel and other spreadsheets would run as a formula,
+  so `write_csv` and `x12sdk-table` prefix such text with an apostrophe
+  (plain numbers such as `-12.50` are left alone). Pass
+  `escape_formulas=False` only when the CSV goes to a program, not a
+  spreadsheet. {func}`~x12sdk.tables.spreadsheet_safe` applies the same rule
+  to a single value. `read_lines` and `to_dataframe` return the values
+  unchanged.
 
 For one row per *adjustment* rather than per line, and summaries by reason
 code, see [Denial analytics](denials.md).

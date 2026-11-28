@@ -4,7 +4,29 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
-## Unreleased
+## 2.4.2 — 2026-11-28
+
+### Security
+- **CSV output no longer lets a spreadsheet run file text as a formula**
+  (CWE-1236, CSV injection). X12 names and free text may start with `=`, `+`,
+  `-` or `@`, so a crafted 835 or 837 could put a formula such as
+  `=HYPERLINK(...)` into the CSV from `write_csv`, `x12sdk-table` or the
+  playground's download, where Excel or LibreOffice would run it on opening.
+  Such text is now prefixed with an apostrophe; plain numbers are unchanged.
+  `write_csv(..., escape_formulas=False)` keeps the old output for programs
+  that read the CSV, and the new `x12sdk.tables.spreadsheet_safe` applies the
+  rule to one value. `read_lines` and `to_dataframe` are unchanged.
+- **The playground declares a strict Content Security Policy**: it runs only
+  its own scripts (moved from inline into `app.js`), and the page may not load
+  or send anything to another site, so injected content could neither run nor
+  send data anywhere. The Python runtime still loads in its worker from the
+  pinned Pyodide CDN and PyPI.
+- **Workflows pin every GitHub Action to a commit SHA**, so a moved tag cannot
+  change what runs in CI or the release; Dependabot opens a pull request when
+  a pinned action has a new release. Continuous integration also declares a
+  read-only token.
+
+## 2.4.1 — 2026-11-28
 
 ### Added
 - **A browser playground** (`playground/`, published as a Hugging Face
@@ -25,6 +47,45 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   secret). `glama.json` names the maintainer for the Glama directory.
 
 ### Fixed
+The four fixes below were contributed by [jcc004](https://github.com/jcc004)
+(#27, #28, #29, #30).
+
+- **A subscriber loop with HL04 = 1 that carries its own detail segments no
+  longer crashes or loses its place.** The 270, 271 and every 837 parser set
+  the current patient only when HL04 was 0, so such a subscriber raised a raw
+  `TypeError` or `KeyError`, or its detail was attached to an earlier
+  subscriber. The subscriber is now always the current patient until a
+  dependent loop starts. The 837 parsers accept a claim directly under a
+  subscriber who also has dependents, and a subscriber with HL04 = 1 and no
+  dependent; the 270 and 271 still refuse a subscriber with HL04 = 1 and no
+  dependent, with their existing error.
+- **271: an empty NM1 last name or organization name is accepted in loops
+  2100A, 2100B and 2100D**, as it already was in 2100C. It failed with a
+  `string_type` error before; a value is still limited to 60 characters.
+- **277: segments are no longer dropped while parsing.** Every service line
+  after the first (with its STC and DTP) and the segments after a patient or
+  claim loop without a TRN were lost, which showed only as an SE segment
+  count mismatch. They are now kept and round-trip. `trn_segment` is
+  optional on the 2200D and 2200E loops, so a claim without a TRN is
+  accepted; `trace_number` returns None for it.
+- **271: well-formed AAA03, AAA04 and EB03 code values are accepted.** These
+  fields were limited to fixed lists, one copy per loop for AAA03 and AAA04,
+  so a valid code outside a list (for example `72` or `73` in AAA03, `A8` in
+  EB03) failed the whole transaction. Each list is now defined once, in
+  `x12sdk.v5010.code_tables`, and gains `72` and `73` (AAA03) and `A8` (EB03).
+  AAA03 and AAA04 also accept any other value of the right length. EB03 on
+  the 271 and EQ01 on the 270 (the same service type code) accept, in each
+  repetition, a known code, any other value of one or two characters, or an
+  empty repetition (`30^`, `2^^30`), and the file serializes back byte for
+  byte; a value longer than two characters, or an element empty throughout,
+  is still rejected. Parsed values are plain strings, unchanged from the
+  released version. Inputs rejected before are accepted; nothing accepted
+  before changes, and the nested enum names on the segment classes still
+  resolve.
+- **837P: a REF in loop 2310D (supervising provider) failed the
+  transaction.** `Loop2310DRefSegment` was built on the name segment instead
+  of the reference segment, so every REF there was rejected. Files with such
+  a REF are accepted now; nothing accepted before changes.
 - **A file with a missing, repeated or misplaced segment, or a segment with an
   empty first element, now fails with `X12ParseException`** instead of a bare
   `KeyError`, `TypeError`, `AttributeError` or `LookupError`. The message names
