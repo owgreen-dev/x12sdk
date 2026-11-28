@@ -24,6 +24,7 @@ Everything runs locally; no file is uploaded anywhere.
 | Claims and the remittances that paid them | [Pairs and matching](guide/matching.md) |
 | Denials to understand across many remittances | [Denial analytics](guide/denials.md) |
 | An AI assistant that should read X12 | [MCP server](guide/mcp.md) |
+| Code on x12sdk 2.x | [Upgrading to 3.0](upgrading.md) |
 | Code on `linuxforhealth-x12` | [Migrating](migrating.md) |
 
 A ready-made [dataset of 30,000 synthetic claims with their remittances](https://huggingface.co/datasets/owgreen-dev/x12sdk)
@@ -72,6 +73,7 @@ guide/cli
 
 api
 performance
+upgrading
 migrating
 about
 ```

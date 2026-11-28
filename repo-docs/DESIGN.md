@@ -378,7 +378,7 @@ class Loop2100D(X12SegmentGroup):
     dmg_segment: Optional[DmgSegment]
     ins_segment: Optional[Loop2100DInsSegment]
     hi_segment: Optional[HiSegment]
-    dtp_segment: Optional[Loop2100DtpSegment]
+    dtp_segment: Optional[List[Loop2100DtpSegment]]
     loop_2110d: Loop2110D
 
     _validate_ref_segments = root_validator(allow_reuse=True)(
