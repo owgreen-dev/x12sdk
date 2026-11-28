@@ -6,6 +6,23 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Changed
+- A segment that follows the `LE` closing an `LS` to `LE` envelope in a 271
+  (for example `REF`, `DTP`, `MSG` or `N3` after `LE`) is reported by name,
+  for example "REF after LE in loop 2110C", for a subscriber (2110C) and a
+  dependent (2110D). It was reported as an SE segment-count mismatch, which
+  did not say which segment or where. A segment between `LS` and the first
+  `NM1` of the envelope is reported the same way ("inside the LS to LE
+  envelope"). For a parsed file both were already errors, so only the message
+  changes and valid files are unaffected. A model built from a dict or from
+  keyword arguments that carries such a segment, which the model used to
+  ignore, now raises the same error.
+
+### Fixed
+- A further 2120 loop (`NM1`) after the `LE` of an `LS` to `LE` envelope in a
+  271 was accepted and written back inside the envelope, ahead of the `LE`.
+  It now raises `X12ParseException` ("NM1 after LE in loop 2110C").
+
 ## 3.0.0 — 2026-11-28
 
 Loops and segments that the implementation guides let repeat are now lists in

@@ -12,7 +12,7 @@ Loop parsing functions are implemented as set_[description]_loop(context: X12Par
 from enum import Enum
 from typing import Dict
 
-from x12sdk.parsing import X12ParserContext, match
+from x12sdk.parsing import X12ParseException, X12ParserContext, match
 
 
 class TransactionLoops(str, Enum):
@@ -325,6 +325,15 @@ def set_benefit_related_entity_loop(
         return
 
     block = _current_related_entity_block(context)
+
+    if "le_segment" in block:
+        # The LE closed this envelope. Appending the loop would keep it and
+        # write it back inside the envelope, ahead of the LE it followed.
+        eligibility_loop_id = "2110C" if _is_subscriber_patient(context) else "2110D"
+        raise X12ParseException(
+            f"NM1 after LE in loop {eligibility_loop_id}: no segment may "
+            f"follow the LE that closes the LS to LE envelope"
+        )
 
     if benefit_related_entity_loop not in block:
         block[benefit_related_entity_loop] = []
