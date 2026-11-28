@@ -212,9 +212,9 @@ def set_subscriber_loop(context: X12ParserContext, segment_data: Dict) -> None:
     context.set_loop_context(
         TransactionLoops.SUBSCRIBER_LEVEL, context.subscriber_record
     )
-    # subscriber is patient
-    if segment_data.get("hierarchical_child_code", "0") == "0":
-        context.patient_record = context.subscriber_record
+    # The subscriber is the current patient until a dependent loop replaces it, whatever HL04 says, so detail
+    # segments of this subscriber never reach a record left over from an earlier loop (or a missing one).
+    context.patient_record = context.subscriber_record
 
 
 @match("NM1", {"entity_identifier_code": "IL"})
@@ -262,12 +262,22 @@ def set_service_line_loop(context: X12ParserContext, segment_data: Dict) -> None
     :param context: The X12Parsing context which contains the current loop and transaction record.
     :param segment_data: The current segment data
     """
-    claim_status = context.loop_container
-
     if _is_subscriber(context.patient_record):
+        claim_loop_name = TransactionLoops.SUBSCRIBER_CLAIM_STATUS_TRACKING_NUMBER
         loop_name = TransactionLoops.SUBSCRIBER_SERVICE_LINE_INFORMATION
     else:
+        claim_loop_name = TransactionLoops.DEPENDENT_CLAIM_STATUS_TRACKING_NUMBER
         loop_name = TransactionLoops.DEPENDENT_SERVICE_LINE_INFORMATION
+
+    # Service lines belong to the patient's most recent claim status loop. The current loop container cannot be used
+    # as the parent: after the first service line it is that service line's own record.
+    claim_statuses = context.patient_record.get(claim_loop_name)
+    if not claim_statuses:
+        # The TRN segment of the claim status loop is required, so a service line has nothing to belong to.
+        raise ValueError(
+            "Service line (SVC) found before a claim status tracking number (TRN) for the patient"
+        )
+    claim_status = claim_statuses[-1]
 
     if loop_name not in claim_status:
         claim_status[loop_name] = []

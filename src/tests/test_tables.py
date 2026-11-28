@@ -7,6 +7,7 @@ remittance line up row for row, real corpus files work (not just generated
 ones), and nothing about a file's choice of separator changes the result.
 """
 
+import csv
 import io
 import pathlib
 from decimal import Decimal
@@ -24,6 +25,7 @@ from x12sdk.tables import (
     REMITTANCE_COLUMNS,
     main,
     read_lines,
+    spreadsheet_safe,
     to_dataframe,
     write_csv,
 )
@@ -173,6 +175,57 @@ def test_csv_has_the_header_and_one_line_per_row():
     lines = out.getvalue().splitlines()
     assert lines[0].split(",") == list(REMITTANCE_COLUMNS)
     assert len(lines) == count + 1
+
+
+def _remittance_with_patient(last_name):
+    text = generate_claim_pair(seed=1, claims=1).remittance
+    return text.replace("NM1*QC*1*MOORE*", f"NM1*QC*1*{last_name}*", 1)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["=1+2", '=HYPERLINK("http://example.com","x")', "+1+2", "-1+2", "@SUM(A1)"],
+)
+def test_csv_does_not_let_a_spreadsheet_run_text_as_a_formula(name):
+    out = io.StringIO()
+    write_csv(_remittance_with_patient(name), out)
+    rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+    assert rows[0]["patient_last_name"] == "'" + name
+
+
+def test_csv_formula_escaping_can_be_turned_off():
+    out = io.StringIO()
+    write_csv(_remittance_with_patient("=1+2"), out, escape_formulas=False)
+    rows = list(csv.DictReader(io.StringIO(out.getvalue())))
+    assert rows[0]["patient_last_name"] == "=1+2"
+
+
+def test_csv_formula_escaping_leaves_numbers_and_ordinary_text_alone():
+    plain = io.StringIO()
+    raw = io.StringIO()
+    source = generate_claim_pair(seed=3, claims=5).remittance
+    write_csv(source, plain)
+    write_csv(source, raw, escape_formulas=False)
+    assert plain.getvalue() == raw.getvalue()
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        ("-12.50", "-12.50"),
+        ("+3", "+3"),
+        ("-.5", "-.5"),
+        ("-", "'-"),
+        ("-12.50+A1", "'-12.50+A1"),
+        ("\t=1", "'\t=1"),
+        ("SMITH", "SMITH"),
+        ("", ""),
+        (Decimal("-12.50"), Decimal("-12.50")),
+        (None, None),
+    ],
+)
+def test_spreadsheet_safe(value, expected):
+    assert spreadsheet_safe(value) == expected
 
 
 def test_mixing_835_and_837_in_one_table_is_refused():
