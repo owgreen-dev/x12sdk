@@ -6,6 +6,7 @@ Convenience functions for X12 Processing.
 
 import datetime
 import os
+import re
 from typing import Dict, Union
 
 from pydantic import BaseModel
@@ -58,8 +59,16 @@ def get_latest_implementation_version(requested_version: str) -> str:
 
     """
     if requested_version not in X12_IMPLEMENTATION_VERSIONS:
+        # The version comes from the file; quote it only when it looks like one.
+        shown = (
+            requested_version
+            if isinstance(requested_version, str)
+            # the shape of a real version: 004010, 005010X221A1, ...
+            and re.fullmatch(r"00\d{3}0(X\d{3}(A\d)?)?", requested_version)
+            else "(not a version identifier)"
+        )
         raise KeyError(
-            f"Unable to match {requested_version} to a specification guide. {requested_version} is not supported"
+            f"Unable to match {shown} to a specification guide. {shown} is not supported"
         )
     return X12_IMPLEMENTATION_VERSIONS[requested_version]
 
@@ -72,7 +81,7 @@ def is_x12_data(input_data: str) -> bool:
     :return: True if the input data is a x12 message, otherwise False
     """
 
-    return input_data.startswith("ISA") if input_data else False
+    return isinstance(input_data, str) and input_data.startswith("ISA")
 
 
 def is_x12_file(file_path: str) -> bool:
@@ -87,15 +96,23 @@ def is_x12_file(file_path: str) -> bool:
     if not file_path:
         return False
 
-    expanded_path = os.path.expandvars(os.path.expanduser(file_path))
-    if not os.path.exists(expanded_path) or os.path.isdir(expanded_path):
+    if isinstance(file_path, os.PathLike):
+        file_path = os.fspath(file_path)
+    if not isinstance(file_path, str) or len(file_path) > 4096 or "\0" in file_path:
         return False
 
-    with open(expanded_path, "r") as f:
-        f.seek(0)
-        # ISA segment is first 106 characters
-        isa_segment = f.read(IsaDelimiters.SEGMENT_LENGTH)
-        return is_x12_data(isa_segment)
+    expanded_path = os.path.expandvars(os.path.expanduser(file_path))
+    # Only regular files: opening a FIFO, socket or device could block forever.
+    if not os.path.isfile(expanded_path):
+        return False
+
+    try:
+        with open(expanded_path, "r") as f:
+            # ISA segment is first 106 characters
+            isa_segment = f.read(IsaDelimiters.SEGMENT_LENGTH)
+    except (OSError, UnicodeDecodeError):
+        return False
+    return is_x12_data(isa_segment)
 
 
 def parse_interchange_date(date_string: str) -> datetime.date:

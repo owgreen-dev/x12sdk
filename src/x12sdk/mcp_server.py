@@ -58,7 +58,7 @@ def _read(x12: str) -> List[Any]:
         raise ValueError(
             "expected X12 text beginning with ISA; file paths are not read"
         )
-    with X12ModelReader(x12) as reader:
+    with X12ModelReader(x12, allow_paths=False) as reader:
         return list(reader.models())
 
 
@@ -198,6 +198,23 @@ def list_claims(x12: str) -> Dict[str, Any]:
     return {"claims": claims, "errors": errors}
 
 
+#: The most claims, members or patients one generator call may invent. An
+#: assistant can be talked into asking for millions; this keeps a call quick.
+MAX_GENERATED = 10_000
+
+
+def _bounded(name: str, value: int) -> int:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not (1 <= value <= MAX_GENERATED)
+    ):
+        raise ValueError(
+            f"{name} must be a whole number, at least 1 and at most {MAX_GENERATED:,}"
+        )
+    return value
+
+
 def generate_x12(
     transaction_set: str,
     count: int = 5,
@@ -220,7 +237,7 @@ def generate_x12(
             f"transaction_set must be one of {', '.join(_SETS)}, got {transaction_set!r}"
         )
     spec = _SETS[code]
-    kwargs: Dict[str, Any] = {"seed": seed, spec.count: count}
+    kwargs: Dict[str, Any] = {"seed": seed, spec.count: _bounded("count", count)}
     if dependent_rate is not None:
         if not spec.dependent_rate:
             raise ValueError(f"{code} has no subscriber hierarchy; omit dependent_rate")
@@ -247,7 +264,10 @@ def generate_claim_pair(
     :param denial_rate: The share of claims denied outright.
     """
     pair = _generate_claim_pair(
-        seed=seed, claims=claims, claim_type=claim_type.lower(), denial_rate=denial_rate
+        seed=seed,
+        claims=_bounded("claims", claims),
+        claim_type=claim_type.lower(),
+        denial_rate=denial_rate,
     )
     return {"claim": pair.claim, "remittance": pair.remittance}
 

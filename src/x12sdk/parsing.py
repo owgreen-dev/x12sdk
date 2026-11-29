@@ -11,6 +11,7 @@ from abc import ABC
 from collections import defaultdict
 from functools import lru_cache, wraps
 from importlib import import_module
+from importlib.util import find_spec
 from typing import Callable, Dict, List, Optional, Set
 
 from .models import X12Delimiters, X12Segment, X12SegmentGroup, _is_list_field
@@ -201,9 +202,17 @@ class X12Parser(ABC):
         try:
             segment_model: Optional[X12Segment] = self._segment_models[segment_name]
         except KeyError:
-            msg: str = f"Unsupported segment {segment_name}"
-            logger.exception(msg)
-            raise
+            # The name comes from the file; log it only when it looks like a
+            # segment identifier, so a malformed file cannot write its content
+            # (possibly PHI) into the application's logs.
+            shown = (
+                segment_name
+                if re.fullmatch(r"[A-Z][A-Z0-9]{1,2}", str(segment_name))
+                else "(not a segment identifier)"
+            )
+            msg: str = f"Unsupported segment {shown}"
+            logger.error(msg)
+            raise KeyError(msg) from None
         else:
             return segment_model
 
@@ -405,19 +414,48 @@ class X12Parser(ABC):
         self._context: X12ParserContext = X12ParserContext()
 
 
+def _transaction_module(
+    transaction_code: str, implementation_version: str, part: str
+) -> str:
+    """
+    The name of a transaction set's ``parsing`` or ``transaction_set`` module.
+
+    Both values come from the file (ST01 and GS08 or ST03), so neither may
+    choose what is imported: the version must be one the library lists and
+    the code three digits, and the module must exist.
+    """
+    latest_implementation_version = get_latest_implementation_version(
+        implementation_version
+    )
+    if not isinstance(transaction_code, str) or not re.fullmatch(
+        r"\d{3}", transaction_code
+    ):
+        raise KeyError("ST01 is not a transaction set identifier code")
+    major_version = parse_x12_major_version(implementation_version)
+    name = (
+        f"{BASE_TRANSACTION_PREFIX}{major_version}"
+        f".x12_{transaction_code}_{latest_implementation_version}"
+    )
+    try:
+        found = find_spec(name) is not None
+    except ModuleNotFoundError:
+        found = False
+    if not found:
+        raise KeyError(
+            f"Transaction set {transaction_code} "
+            f"({latest_implementation_version}) is not supported"
+        )
+    return f"{name}.{part}"
+
+
 @lru_cache
 def _load_loop_parsers(transaction_code: str, implementation_version) -> Dict:
     """Returns dictionary of Loop Parsers indexed by segment name"""
     pattern = re.compile(PARSING_FUNCTION_REGEX)
     loop_parsers = defaultdict(list)
 
-    major_version = parse_x12_major_version(implementation_version)
-    latest_implementation_version = get_latest_implementation_version(
-        implementation_version
-    )
-
     parsing_module = import_module(
-        f"{BASE_TRANSACTION_PREFIX}{major_version}.x12_{transaction_code}_{latest_implementation_version}.parsing"
+        _transaction_module(transaction_code, implementation_version, "parsing")
     )
 
     funcs = [
@@ -438,13 +476,8 @@ def _load_transaction_model(
 ) -> X12SegmentGroup:
     """Returns the transaction model for the x12 transaction"""
 
-    major_version = parse_x12_major_version(implementation_version)
-    latest_implementation_version = get_latest_implementation_version(
-        implementation_version
-    )
-
     transaction_module = import_module(
-        f"{BASE_TRANSACTION_PREFIX}{major_version}.x12_{transaction_code}_{latest_implementation_version}.transaction_set"
+        _transaction_module(transaction_code, implementation_version, "transaction_set")
     )
 
     # return transaction set model
