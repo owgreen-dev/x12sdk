@@ -202,7 +202,7 @@ class BprSegment(X12Segment):
         """
         payment_code = values.get("payment_method_code")
 
-        if payment_code not in ("ACH", "BOP", "FTW"):
+        if payment_code not in ("ACH", "BOP", "FWT"):
             return values
 
         for f in (

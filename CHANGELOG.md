@@ -28,6 +28,11 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   ignore, now raises the same error.
 
 ### Fixed
+- **A BPR with payment method `FWT` now requires the same account and bank
+  fields as `ACH` and `BOP`.** The check listed `FTW`, which is not a payment
+  method, so a wire-transfer BPR with those fields missing was accepted. This
+  is stricter: an 835 with `BPR04` = `FWT` and no bank or account fields is
+  now rejected where it was accepted before.
 - `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
   tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
   a traceback when the parser cannot place a segment (for example an `HL`
