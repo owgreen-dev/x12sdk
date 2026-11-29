@@ -12,7 +12,7 @@ Loop parsing functions are implemented as set_[description]_loop(context: X12Par
 from enum import Enum
 from typing import Dict
 
-from x12sdk.parsing import X12ParserContext, match
+from x12sdk.parsing import X12ParseException, X12ParserContext, match
 
 
 class TransactionLoops(str, Enum):
@@ -391,6 +391,26 @@ def set_claim_entity_loop(context: X12ParserContext, segment_data: Dict) -> None
 
         loop_record = claim[loop_name]
         context.set_loop_context(loop_name, loop_record)
+
+
+@match("NM1", conditions={"entity_identifier_code": "P3"})
+def set_unsupported_claim_entity_loop(
+    context: X12ParserContext, segment_data: Dict
+) -> None:
+    """
+    The institutional claim has no loop for an NM1 with qualifier P3. Without
+    this handler the segment is attached to whichever loop came before it and
+    the transaction later fails with a message that does not name it, so the
+    segment is refused here with a message that does.
+
+    :param context: The X12Parsing context which contains the current loop and transaction record.
+    :param segment_data: The current segment data
+    """
+    if "loop_2300" in context.loop_name or "loop_2310" in context.loop_name:
+        raise X12ParseException(
+            "NM1 segment with entity identifier code P3 is not supported in "
+            "the 837 institutional claim: there is no loop for it"
+        )
 
 
 @match("SBR")

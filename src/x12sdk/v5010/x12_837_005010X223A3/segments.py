@@ -758,7 +758,7 @@ class Loop2310BNm1Segment(Nm1Segment):
 
     entity_identifier_code: Literal["72"]
     entity_type_qualifier: Literal["1"]
-    identification_code_qualifier: Literal["XX"]
+    identification_code_qualifier: Optional[Literal["XX"]] = None
 
 
 class Loop2310BRefSegment(RefSegment):
@@ -817,7 +817,7 @@ class Loop2310DNm1Segment(Nm1Segment):
     identification_code_qualifier: Optional[Literal["XX"]] = None
 
 
-class Loop2310DRefSegment(Nm1Segment):
+class Loop2310DRefSegment(RefSegment):
     """
     Claim Rendering Provider Reference Identification
     """

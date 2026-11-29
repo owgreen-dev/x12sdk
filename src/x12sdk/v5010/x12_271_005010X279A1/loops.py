@@ -98,10 +98,9 @@ class Loop2115D(X12SegmentGroup):
     Loop 2115D - Dependent Eligibility or Benefit Additional Information
     """
 
+    # One III segment per loop. The LS / LE envelopes and the 2120 loops that
+    # follow belong to the 2110 loop above (its ls_loop_2120d blocks).
     iii_segment: IiiSegment
-    ls_segment: LsSegment
-    loop_2120c: Optional[List[Loop2120D]] = Field(None, min_length=0, max_length=23)
-    le_segment: LeSegment
 
 
 class Loop2120DBlock(X12SegmentGroup):
@@ -195,10 +194,9 @@ class Loop2115C(X12SegmentGroup):
     Loop 2115C - Subscriber Eligibility or Benefit Information Additional Information
     """
 
+    # One III segment per loop. The LS / LE envelopes and the 2120 loops that
+    # follow belong to the 2110 loop above (its ls_loop_2120c blocks).
     iii_segment: IiiSegment
-    ls_segment: LsSegment
-    loop_2120c: Optional[List[Loop2120C]] = Field(None, min_length=0, max_length=23)
-    le_segment: LeSegment
 
 
 class Loop2120CBlock(X12SegmentGroup):

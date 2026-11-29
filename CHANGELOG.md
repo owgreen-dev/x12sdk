@@ -15,6 +15,29 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   HL number is now shown only when it is a plain number, and the original
   error is named by type only; it is still attached as `__cause__`.
 
+### Fixed
+- **271: an III segment after an EB (loops 2110C and 2110D) failed the
+  transaction.** The 2115 loop model required an LS and an LE inside it, but
+  the parser puts each III in its own 2115 loop and the LS*2120 / LE*2120
+  envelope belongs to the 2110 loop. The 2115 model is now the III segment
+  alone. Files with an III that were rejected before are accepted; nothing
+  accepted before changes. User-visible model change: `Loop2115C` and
+  `Loop2115D` no longer have `ls_segment`, `le_segment`, `loop_2120c` or
+  `loop_2120d`; they were never usable, since a file with an III could not
+  validate.
+- **837I: NM108 and NM109 are optional in the operating physician loop
+  (2310B, NM1*72)**, like the other 2310 loops. A file without them was
+  rejected before and is accepted now.
+- **837I: an NM1 with qualifier P3 raises an error that names it.** The
+  institutional claim has no loop for it; the file was rejected with a
+  message about an SE segment count or a model type. It is still rejected,
+  now with `NM1 segment with entity identifier code P3 is not supported`.
+  The error is now an `X12ParseException`, not a `ValidationError`.
+- **837I: a REF in loop 2310D (rendering provider) failed the transaction.**
+  `Loop2310DRefSegment` was built on the name segment instead of the
+  reference segment, so every REF there was rejected. Files with such a REF
+  are accepted now; nothing accepted before changes.
+
 ## 3.0.0 — 2026-11-28
 
 Loops and segments that the implementation guides let repeat are now lists in
