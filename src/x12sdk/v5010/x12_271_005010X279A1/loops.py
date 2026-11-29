@@ -98,10 +98,44 @@ class Loop2115D(X12SegmentGroup):
     Loop 2115D - Dependent Eligibility or Benefit Additional Information
     """
 
+    # One III segment per loop. The LS / LE envelopes and the 2120 loops that
+    # follow belong to the 2110 loop above (its ls_loop_2120d blocks).
     iii_segment: IiiSegment
-    ls_segment: LsSegment
-    loop_2120c: Optional[List[Loop2120D]] = Field(None, min_length=0, max_length=23)
-    le_segment: LeSegment
+
+
+def _reject_stray_envelope_segments(loop_id: str):
+    """
+    Returns a validator for an LS to LE envelope model that names a segment the
+    envelope has no field for. The parser writes any segment into the loop it is
+    in, and after LE or before the first 2120 loop that loop is the envelope, so
+    without this the segment is ignored and only the SE segment count fails.
+    """
+
+    def check(cls, data):
+        if not isinstance(data, dict):
+            return data
+        after_le = False
+        for key in data:
+            if key == "le_segment":
+                after_le = True
+            elif (
+                isinstance(key, str)
+                and key.endswith("_segment")
+                and key not in cls.model_fields
+            ):
+                name = key[: -len("_segment")].upper()
+                if after_le:
+                    raise ValueError(
+                        f"{name} after LE in loop {loop_id}: no segment may "
+                        f"follow the LE that closes the LS to LE envelope"
+                    )
+                raise ValueError(
+                    f"{name} inside the LS to LE envelope in loop {loop_id} "
+                    f"is not allowed"
+                )
+        return data
+
+    return model_validator(mode="before")(classmethod(check))
 
 
 class Loop2120DBlock(X12SegmentGroup):
@@ -115,6 +149,8 @@ class Loop2120DBlock(X12SegmentGroup):
     ls_segment: Optional[LsSegment] = None
     loop_2120d: Optional[List[Loop2120D]] = Field(None, min_length=0, max_length=23)
     le_segment: Optional[LeSegment] = None
+
+    _reject_stray_segments = _reject_stray_envelope_segments("2110D")
 
 
 class Loop2110D(X12SegmentGroup):
@@ -195,10 +231,9 @@ class Loop2115C(X12SegmentGroup):
     Loop 2115C - Subscriber Eligibility or Benefit Information Additional Information
     """
 
+    # One III segment per loop. The LS / LE envelopes and the 2120 loops that
+    # follow belong to the 2110 loop above (its ls_loop_2120c blocks).
     iii_segment: IiiSegment
-    ls_segment: LsSegment
-    loop_2120c: Optional[List[Loop2120C]] = Field(None, min_length=0, max_length=23)
-    le_segment: LeSegment
 
 
 class Loop2120CBlock(X12SegmentGroup):
@@ -212,6 +247,8 @@ class Loop2120CBlock(X12SegmentGroup):
     ls_segment: Optional[LsSegment] = None
     loop_2120c: Optional[List[Loop2120C]] = Field(None, min_length=0, max_length=23)
     le_segment: Optional[LeSegment] = None
+
+    _reject_stray_segments = _reject_stray_envelope_segments("2110C")
 
 
 class Loop2110C(X12SegmentGroup):

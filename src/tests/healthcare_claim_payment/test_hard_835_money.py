@@ -51,7 +51,7 @@ AMOUNTS = [
     "100.50",
     "10.123456789",
     "1234567890123.45",
-    "12345678901234567.89",
+    "1234567890123456.78",
 ]
 
 
@@ -238,10 +238,10 @@ def _exact(value) -> Decimal:
 def test_the_json_encoder_keeps_a_decimal_exact():
     """
     The encoder lists Decimal among the types it supports. An amount that
-    does not fit a double (17 significant digits here) must come back with
+    does not fit a double (18 significant digits here, the X12 maximum) must come back with
     the same value, whether written as a JSON number or as a string.
     """
-    amount = Decimal("12345678901234567.89")
+    amount = Decimal("1234567890123456.78")
     out = json.dumps({"amount": amount}, cls=X12JsonEncoder)
     assert _exact(json.loads(out, parse_float=Decimal)["amount"]) == amount
 

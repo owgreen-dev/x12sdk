@@ -6,7 +6,48 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+## 3.1.0 — 2026-11-28
+
 ### Security
+Found in a review of how the library treats input from someone else; the new
+[Handling untrusted input](https://owgreen-dev.github.io/x12sdk/security.html)
+page summarises the protections, and `SECURITY.md` says how to report a
+vulnerability privately.
+
+- **`allow_paths=False` makes the reading functions treat input as X12 text
+  only.** Every reading function accepts X12 text or a path to a file, so a
+  service passing on a string it received could be made to read a file on its
+  own disk. `X12ModelReader`, `X12SegmentReader`, `iter_lines`, `read_lines`,
+  `to_dataframe`, `write_csv`, `match_claims`, `match_rows` and `check` take
+  `allow_paths` (default `True`, unchanged); with it off, `check` also stops
+  saying whether a path exists. The MCP server and the playground use it.
+  With paths allowed, only regular files are opened: a named pipe or device
+  could block forever.
+- **Writing X12 refuses a value that contains a delimiter** (X12 injection).
+  A segment terminator or element separator inside a value ended the element
+  early, so the rest of the value, for example `SMITH~NM1*PR*2*OTHER PAYER`
+  in a patient name, was written as new segments. `x12()` now raises a
+  `ValueError` naming the field; composite and repeating elements also refuse
+  the component and repetition separators.
+- **Validation errors no longer quote the rejected value.** Pydantic's
+  messages included `input_value=...`, often PHI, which ends up in logs. The
+  models now set `hide_input_in_errors`.
+- **Decimal elements must be plain X12 decimals of at most 18 digits.**
+  Python's `Decimal` accepted forms such as `1E+999999999`, which made the 835
+  balancing check fail with a raw `decimal.Overflow` and could make writing
+  build a string of a billion digits. They are now a validation error.
+- **The file cannot choose what is imported.** ST01 was put into the name of
+  the parser module imported for a transaction; it must now be a three-digit
+  code of a supported set. Unsupported versions and codes are reported
+  without quoting values that do not look like version identifiers.
+- **An unknown segment is logged by name only when the name looks like a
+  segment identifier**, without a traceback, so a malformed file cannot write
+  its content into the application's logs.
+- **Interchange delimiters must differ and must not be letters, digits or
+  spaces** (the 4010 repetition position, which holds `U`, is exempt).
+- **The MCP server's generators make at most 10,000 claims, members or
+  patients per call**, so an assistant cannot be talked into tying up the
+  machine.
 - **`X12ParseException` messages no longer quote the file.** 3.0.0 said the
   message named the segment, loop and HL "but not the file's content". It
   could still include the HL number exactly as written, even when a
@@ -16,6 +57,49 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   error is named by type only; it is still attached as `__cause__`.
 
 ### Fixed
+- `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
+  tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
+  a traceback when the parser cannot place a segment (for example an `HL`
+  whose parent does not exist, followed by an `EB`). The file is reported as
+  invalid with the parser's message ("Could not place EB segment ..."), as
+  other malformed files already were.
+### Changed
+- A segment that follows the `LE` closing an `LS` to `LE` envelope in a 271
+  (for example `REF`, `DTP`, `MSG` or `N3` after `LE`) is reported by name,
+  for example "REF after LE in loop 2110C", for a subscriber (2110C) and a
+  dependent (2110D). It was reported as an SE segment-count mismatch, which
+  did not say which segment or where. A segment between `LS` and the first
+  `NM1` of the envelope is reported the same way ("inside the LS to LE
+  envelope"). For a parsed file both were already errors, so only the message
+  changes and valid files are unaffected. A model built from a dict or from
+  keyword arguments that carries such a segment, which the model used to
+  ignore, now raises the same error.
+
+### Fixed
+- A further 2120 loop (`NM1`) after the `LE` of an `LS` to `LE` envelope in a
+  271 was accepted and written back inside the envelope, ahead of the `LE`.
+  It now raises `X12ParseException` ("NM1 after LE in loop 2110C").
+- **271: an III segment after an EB (loops 2110C and 2110D) failed the
+  transaction.** The 2115 loop model required an LS and an LE inside it, but
+  the parser puts each III in its own 2115 loop and the LS*2120 / LE*2120
+  envelope belongs to the 2110 loop. The 2115 model is now the III segment
+  alone. Files with an III that were rejected before are accepted; nothing
+  accepted before changes. User-visible model change: `Loop2115C` and
+  `Loop2115D` no longer have `ls_segment`, `le_segment`, `loop_2120c` or
+  `loop_2120d`; they were never usable, since a file with an III could not
+  validate.
+- **837I: NM108 and NM109 are optional in the operating physician loop
+  (2310B, NM1*72)**, like the other 2310 loops. A file without them was
+  rejected before and is accepted now.
+- **837I: an NM1 with qualifier P3 raises an error that names it.** The
+  institutional claim has no loop for it; the file was rejected with a
+  message about an SE segment count or a model type. It is still rejected,
+  now with `NM1 segment with entity identifier code P3 is not supported`.
+  The error is now an `X12ParseException`, not a `ValidationError`.
+- **837I: a REF in loop 2310D (rendering provider) failed the transaction.**
+  `Loop2310DRefSegment` was built on the name segment instead of the
+  reference segment, so every REF there was rejected. Files with such a REF
+  are accepted now; nothing accepted before changes.
 - A zero adjustment amount in a `CAS` segment (`CAS*CO*96*0`, or a zero in a
   later pair) is a present amount and is accepted; it was refused as
   missing. A reason with no amount, and an amount with no reason, are still

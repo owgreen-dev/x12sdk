@@ -44,7 +44,7 @@ def test_a_reversal_row_keeps_negative_amounts():
 
 
 @pytest.mark.parametrize(
-    "amount", ["0", "-5.25", "12345678901234567.89", "10.123456789"]
+    "amount", ["0", "-5.25", "1234567890123456.78", "10.123456789"]
 )
 def test_the_csv_carries_each_amount_as_a_plain_exact_number(amount):
     """The guide says amounts are plain numbers in the CSV: no exponent, no rounding."""
