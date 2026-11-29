@@ -28,14 +28,12 @@ from __future__ import annotations
 import functools
 from typing import Any, Dict, List, Optional
 
-from pydantic import ValidationError
-
 from . import __version__
 from .generate import generate_claim_pair as _generate_claim_pair
 from .generate.cli import _SETS
 from .io import X12ModelReader
 from .support import is_x12_data, is_x12_file
-from .validation import problems
+from .validation import READ_ERRORS, problems
 
 INSTRUCTIONS = """
 Tools for ASC X12 5010 health care transactions: 837P/837I/837D claims, 835
@@ -58,7 +56,7 @@ def _read(x12: str) -> List[Any]:
         raise ValueError(
             "expected X12 text beginning with ISA; file paths are not read"
         )
-    with X12ModelReader(x12) as reader:
+    with X12ModelReader(x12, allow_paths=False) as reader:
         return list(reader.models())
 
 
@@ -94,7 +92,7 @@ def validate_x12(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"valid": False, "transactions": [], "errors": _errors(error)}
     return {
         "valid": bool(models),
@@ -113,7 +111,7 @@ def parse_x12(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"transactions": [], "errors": _errors(error)}
     return {
         "transactions": [
@@ -178,7 +176,7 @@ def list_claims(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"claims": [], "errors": _errors(error)}
     claims = []
     skipped = []
@@ -196,6 +194,23 @@ def list_claims(x12: str) -> Dict[str, Any]:
         for code in sorted(set(skipped))
     ]
     return {"claims": claims, "errors": errors}
+
+
+#: The most claims, members or patients one generator call may invent. An
+#: assistant can be talked into asking for millions; this keeps a call quick.
+MAX_GENERATED = 10_000
+
+
+def _bounded(name: str, value: int) -> int:
+    if (
+        not isinstance(value, int)
+        or isinstance(value, bool)
+        or not (1 <= value <= MAX_GENERATED)
+    ):
+        raise ValueError(
+            f"{name} must be a whole number, at least 1 and at most {MAX_GENERATED:,}"
+        )
+    return value
 
 
 def generate_x12(
@@ -220,7 +235,7 @@ def generate_x12(
             f"transaction_set must be one of {', '.join(_SETS)}, got {transaction_set!r}"
         )
     spec = _SETS[code]
-    kwargs: Dict[str, Any] = {"seed": seed, spec.count: count}
+    kwargs: Dict[str, Any] = {"seed": seed, spec.count: _bounded("count", count)}
     if dependent_rate is not None:
         if not spec.dependent_rate:
             raise ValueError(f"{code} has no subscriber hierarchy; omit dependent_rate")
@@ -247,7 +262,10 @@ def generate_claim_pair(
     :param denial_rate: The share of claims denied outright.
     """
     pair = _generate_claim_pair(
-        seed=seed, claims=claims, claim_type=claim_type.lower(), denial_rate=denial_rate
+        seed=seed,
+        claims=_bounded("claims", claims),
+        claim_type=claim_type.lower(),
+        denial_rate=denial_rate,
     )
     return {"claim": pair.claim, "remittance": pair.remittance}
 

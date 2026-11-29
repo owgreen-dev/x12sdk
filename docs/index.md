@@ -24,6 +24,7 @@ Everything runs locally; no file is uploaded anywhere.
 | Claims and the remittances that paid them | [Pairs and matching](guide/matching.md) |
 | Denials to understand across many remittances | [Denial analytics](guide/denials.md) |
 | An AI assistant that should read X12 | [MCP server](guide/mcp.md) |
+| A service that reads other people's files | [Handling untrusted input](security.md) |
 | Code on x12sdk 2.x | [Upgrading to 3.0](upgrading.md) |
 | Code on `linuxforhealth-x12` | [Migrating](migrating.md) |
 
@@ -73,6 +74,7 @@ guide/cli
 
 api
 performance
+security
 upgrading
 migrating
 about

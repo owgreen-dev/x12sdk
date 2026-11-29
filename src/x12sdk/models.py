@@ -6,11 +6,55 @@ Base models for X12 parsing and validation.
 
 import abc
 import datetime
+import functools
+import re
 from decimal import Decimal
 from enum import Enum
-from typing import Any, List, Optional, get_args, get_origin
+from typing import Any, ClassVar, FrozenSet, List, Optional, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# An X12 decimal ("R") element: optional minus, digits, optional decimal point.
+# No exponent, no plus sign, no NaN or infinity, at most 18 digits.
+_X12_DECIMAL = re.compile(r"-?(\d+(\.\d*)?|\.\d+)")
+_X12_DECIMAL_MAX_DIGITS = 18
+
+
+def _mentions_decimal(annotation: Any) -> bool:
+    if annotation is Decimal:
+        return True
+    return any(_mentions_decimal(arg) for arg in get_args(annotation))
+
+
+@functools.lru_cache(maxsize=None)
+def _decimal_fields(model: type) -> FrozenSet[str]:
+    """The names of a segment model's fields that hold a Decimal."""
+    return frozenset(
+        name
+        for name, field in model.model_fields.items()
+        if _mentions_decimal(field.annotation)
+    )
+
+
+def _check_x12_decimal(name: str, value: Any) -> None:
+    """
+    Refuses a decimal that X12 does not allow.
+
+    Python's Decimal also accepts forms such as ``1E+999999999``, which X12
+    does not, and which make sums overflow and writing allocate a string of
+    a billion digits. Raised messages name the field, never the value.
+    """
+    if isinstance(value, str):
+        if value and not _X12_DECIMAL.fullmatch(value):
+            raise ValueError(f"{name} must be a plain decimal number")
+        digits = sum(ch.isdigit() for ch in value)
+        if digits > _X12_DECIMAL_MAX_DIGITS:
+            raise ValueError(f"{name} has more than {_X12_DECIMAL_MAX_DIGITS} digits")
+    elif isinstance(value, Decimal) and value.is_finite() and value:
+        if value.adjusted() >= _X12_DECIMAL_MAX_DIGITS or (
+            value.as_tuple().exponent < -_X12_DECIMAL_MAX_DIGITS
+        ):
+            raise ValueError(f"{name} has more than {_X12_DECIMAL_MAX_DIGITS} digits")
 
 
 def _field_type(annotation: Any) -> Any:
@@ -51,6 +95,28 @@ class X12Delimiters(BaseModel):
     component_separator: str = Field(":", min_length=1, max_length=1)
     # the model is immutable and hashable
     model_config = ConfigDict(frozen=True)
+
+    @model_validator(mode="after")
+    def _distinct_and_not_data(self) -> "X12Delimiters":
+        """
+        The four delimiters must differ, and the element separator, component
+        separator and segment terminator must not be letters, digits or
+        spaces, which appear in data. (The repetition separator position holds
+        the letter ``U`` in 4010 interchanges, so it is only required to differ.)
+        """
+        values = (
+            self.element_separator,
+            self.repetition_separator,
+            self.segment_terminator,
+            self.component_separator,
+        )
+        if len(set(values)) != len(values):
+            raise ValueError("the four X12 delimiters must all be different")
+        for name in ("element_separator", "segment_terminator", "component_separator"):
+            character = getattr(self, name)
+            if character.isalnum() or character == " ":
+                raise ValueError(f"the {name} must not be a letter, digit or space")
+        return self
 
 
 class X12SegmentName(str, Enum):
@@ -154,7 +220,28 @@ class X12Segment(abc.ABC, BaseModel):
 
     delimiters: Optional[X12Delimiters] = None
     segment_name: X12SegmentName
-    model_config = ConfigDict(use_enum_values=True, extra="forbid")
+    # hide_input_in_errors: a ValidationError's text would otherwise quote the
+    # rejected value, and X12 values are often PHI that ends up in logs.
+    model_config = ConfigDict(
+        use_enum_values=True, extra="forbid", hide_input_in_errors=True
+    )
+
+    #: Fields whose value is itself a delimiter character (ISA11, ISA16), and
+    #: so are exempt from the delimiter check in :meth:`x12`.
+    x12_delimiter_fields: ClassVar[FrozenSet[str]] = frozenset()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _plain_x12_decimals(cls, values: Any) -> Any:
+        if isinstance(values, dict):
+            for name in _decimal_fields(cls):
+                value = values.get(name)
+                if isinstance(value, list):
+                    for item in value:
+                        _check_x12_decimal(name, item)
+                else:
+                    _check_x12_decimal(name, value)
+        return values
 
     def _process_multivalue_field(
         self,
@@ -183,7 +270,39 @@ class X12Segment(abc.ABC, BaseModel):
             join_character = delimiters.component_separator
         else:
             join_character = delimiters.repetition_separator
+        # Items of a composite or repeating element must not contain any
+        # delimiter, or they would shift the components or repetitions after them.
+        for item in field_value:
+            self._refuse_delimiters(field_name, item, delimiters, every=True)
         return join_character.join(field_value)
+
+    def _refuse_delimiters(
+        self, field_name: str, value: Any, delimiters: X12Delimiters, every: bool
+    ) -> None:
+        """
+        Refuses a value that would change the structure of the written X12.
+
+        A segment terminator or element separator inside a value would end
+        the element or segment early and let the rest of the value be read as
+        new elements or segments (X12 injection). ``every`` also checks the
+        component and repetition separators, for items of composite and
+        repeating elements. The error names the field, never the value.
+        """
+        if not isinstance(value, str) or field_name in self.x12_delimiter_fields:
+            return
+        characters = (delimiters.segment_terminator, delimiters.element_separator)
+        if every:
+            characters += (
+                delimiters.component_separator,
+                delimiters.repetition_separator,
+            )
+        if any(character in value for character in characters):
+            raise ValueError(
+                f"{type(self).__name__}.{field_name} contains an X12 delimiter "
+                "character; values must not contain the segment terminator or "
+                "element separator (nor, in composite or repeating elements, the "
+                "component or repetition separator)"
+            )
 
     def x12(self, custom_delimiters: X12Delimiters = None) -> str:
         """
@@ -199,6 +318,7 @@ class X12Segment(abc.ABC, BaseModel):
         x12_values = []
         for k, v in self.model_dump(exclude={"delimiters"}).items():
             if isinstance(v, str):
+                self._refuse_delimiters(k, v, delimiters, every=False)
                 x12_values.append(v)
             elif isinstance(v, list):
                 x12_values.append(
@@ -229,6 +349,10 @@ class X12SegmentGroup(abc.ABC, BaseModel):
     """
     Abstract base class for a container, typically a loop or transaction, which groups x12 segments.
     """
+
+    # Pydantic applies hide_input_in_errors from the model being validated,
+    # which for a parsed file is the transaction (a group), not the segment.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     @model_validator(mode="before")
     @classmethod

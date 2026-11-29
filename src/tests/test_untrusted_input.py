@@ -1,0 +1,224 @@
+"""
+test_untrusted_input.py
+
+The protections for X12 that comes from someone else: it cannot make the
+library read files, hang, overflow, inject segments on write, or put its
+content into error messages and logs.
+"""
+
+import io
+import logging
+import os
+import re
+import time
+
+import pytest
+from pydantic import ValidationError
+
+from x12sdk.generate import generate_835, generate_837p
+from x12sdk.io import X12ModelReader
+from x12sdk.matching import match_rows
+from x12sdk.models import X12Delimiters
+from x12sdk.support import is_x12_file
+from x12sdk.tables import read_lines, write_csv
+from x12sdk.v5010.segments import Nm1Segment
+from x12sdk.validation import check
+
+MARK = "PHIMARKER"
+
+
+@pytest.fixture
+def x12_file(tmp_path):
+    path = tmp_path / "secret.835"
+    path.write_text(generate_835(seed=1, claims=1))
+    return str(path)
+
+
+# --- file paths ------------------------------------------------------------------
+
+
+def test_the_reader_reads_a_path_only_when_allowed(x12_file):
+    with X12ModelReader(x12_file) as reader:
+        assert len(list(reader.models())) == 1
+    with pytest.raises(ValueError, match="file paths are not read"):
+        with X12ModelReader(x12_file, allow_paths=False) as reader:
+            list(reader.models())
+
+
+def test_text_still_reads_when_paths_are_refused():
+    with X12ModelReader(generate_835(seed=1, claims=1), allow_paths=False) as reader:
+        assert len(list(reader.models())) == 1
+
+
+def test_high_level_functions_refuse_paths_when_asked(x12_file):
+    with pytest.raises(ValueError, match="file paths are not read"):
+        read_lines(x12_file, allow_paths=False)
+    with pytest.raises(ValueError, match="file paths are not read"):
+        write_csv(x12_file, io.StringIO(), allow_paths=False)
+    with pytest.raises(ValueError, match="file paths are not read"):
+        list(match_rows(x12_file, x12_file, allow_paths=False))
+    assert len(read_lines(x12_file)) > 0  # the default is unchanged
+
+
+def test_check_does_not_reveal_whether_a_path_exists(x12_file, tmp_path):
+    existing = check(x12_file, allow_paths=False)
+    missing = check(str(tmp_path / "nope.835"), allow_paths=False)
+    assert not existing.valid and not missing.valid
+    assert existing.problems == missing.problems
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+def test_a_named_pipe_is_not_opened(tmp_path):
+    pipe = tmp_path / "pipe"
+    os.mkfifo(pipe)
+    started = time.monotonic()
+    assert is_x12_file(str(pipe)) is False  # opening it would block forever
+    assert time.monotonic() - started < 2
+
+
+# --- numbers -----------------------------------------------------------------------
+
+
+def _with_claim_charge(value):
+    text = generate_835(seed=1, claims=1)
+    return re.sub(
+        r"(CLP\*[^*]*\*[^*]*\*)[0-9.]+", lambda m: m.group(1) + value, text, count=1
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ["1E+999999999", "1e5", "+5", "NaN", "Infinity", "9" * 19]
+)
+def test_a_decimal_x12_does_not_allow_is_a_validation_error(value):
+    with pytest.raises(ValidationError):
+        with X12ModelReader(_with_claim_charge(value)) as reader:
+            list(reader.models())
+
+
+# --- writing -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["SMITH~NM1*PR*2*EVIL", "SMITH*EXTRA"])
+def test_a_value_cannot_inject_segments_or_elements(value):
+    segment = Nm1Segment(
+        segment_name="NM1",
+        entity_identifier_code="QC",
+        entity_type_qualifier="1",
+        name_last_or_organization_name=value,
+    )
+    with pytest.raises(ValueError, match="delimiter") as raised:
+        segment.x12()
+    assert value not in str(raised.value)
+
+
+def test_an_edited_parsed_model_cannot_inject_on_write():
+    with X12ModelReader(generate_837p(seed=1, claims=1)) as reader:
+        (model,) = list(reader.models())
+    subscriber = model.loop_2000a[0].loop_2000b[0].loop_2010ba.nm1_segment
+    subscriber.name_last_or_organization_name = "DOE~CLM*X*99999"
+    with pytest.raises(ValueError, match="delimiter"):
+        model.x12()
+
+
+def test_ordinary_files_still_round_trip():
+    for text in (generate_835(seed=3, claims=4), generate_837p(seed=3, claims=4)):
+        with X12ModelReader(text) as reader:
+            (model,) = list(reader.models())
+        assert model.x12().replace("\n", "") in text.replace("\n", "")
+
+
+@pytest.mark.parametrize(
+    "delimiters",
+    [
+        {"element_separator": "*", "segment_terminator": "*"},
+        {"element_separator": "A"},
+        {"component_separator": "1"},
+        {"segment_terminator": " "},
+    ],
+)
+def test_delimiters_must_differ_and_not_be_data(delimiters):
+    with pytest.raises(ValidationError):
+        X12Delimiters(**delimiters)
+
+
+def test_a_4010_repetition_position_letter_is_still_allowed():
+    X12Delimiters(repetition_separator="U")
+
+
+# --- error messages and logs -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", ["835", "837p", "270", "834"])
+def test_a_validation_error_does_not_quote_the_file(kind):
+    """Every element of each segment in turn is replaced by a marker."""
+    from x12sdk import generate
+
+    make = getattr(generate, f"generate_{kind}")
+    text = make(seed=1, claims=2) if kind in ("835", "837p") else make(seed=1)
+    segments = text.split("~")
+    rejected = 0
+    for index in range(3, len(segments) - 3):
+        parts = segments[index].split("*")
+        if len(parts) < 2:
+            continue
+        marked = [parts[0]] + [f"{MARK}{n}" for n in range(1, len(parts))]
+        variant = "~".join(
+            segments[:index] + ["*".join(marked)] + segments[index + 1 :]
+        )
+        try:
+            with X12ModelReader(variant) as reader:
+                list(reader.models())
+        except ValidationError as error:
+            rejected += 1
+            assert MARK not in str(error)
+        except Exception:
+            pass  # other errors are covered by test_hard_d_malformed_input
+    assert rejected > 0
+
+
+def test_an_unsupported_segment_is_logged_without_its_content(caplog):
+    text = generate_835(seed=1, claims=1).replace("~", f"~{MARK} WITH CONTENT~", 3)
+    text = text.replace(f"~{MARK} WITH CONTENT~", "~", 2)
+    with caplog.at_level(logging.DEBUG):
+        try:
+            with X12ModelReader(text) as reader:
+                list(reader.models())
+        except Exception as error:  # the file is malformed; only the log matters here
+            assert MARK not in str(error)
+    assert MARK not in caplog.text
+
+
+# --- the MCP server ------------------------------------------------------------------
+
+
+def test_the_mcp_generators_are_bounded():
+    pytest.importorskip("mcp")
+    from x12sdk.mcp_server import MAX_GENERATED, generate_claim_pair, generate_x12
+
+    with pytest.raises(ValueError, match="at most"):
+        generate_x12("835", count=MAX_GENERATED + 1)
+    with pytest.raises(ValueError, match="at most"):
+        generate_claim_pair(claims=10**8)
+    assert generate_claim_pair(claims=2)["claim"].startswith("ISA")
+
+
+# --- what the file can make the library import ------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "st01", ["835.parsing", "x12_835", "../os", "835_005010X221A1.loops", "PHIMARKER"]
+)
+def test_the_file_cannot_choose_what_is_imported(st01):
+    text = generate_835(seed=1, claims=1).replace("ST*835*", f"ST*{st01}*", 1)
+    with pytest.raises(KeyError) as raised:
+        with X12ModelReader(text) as reader:
+            list(reader.models())
+    assert st01 not in str(raised.value)
+    assert "not a transaction set identifier code" in str(raised.value)
+
+
+def test_an_unknown_transaction_code_is_reported_as_unsupported():
+    text = generate_835(seed=1, claims=1).replace("ST*835*", "ST*999*", 1)
+    with pytest.raises(KeyError, match="Transaction set 999 .* is not supported"):
+        with X12ModelReader(text) as reader:
+            list(reader.models())

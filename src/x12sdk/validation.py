@@ -28,10 +28,13 @@ from typing import Any, List, Optional, Sequence
 from pydantic import ValidationError
 
 from .io import X12ModelReader
+from .parsing import X12ParseException
 from .support import is_x12_data, is_x12_file
 
 #: The exceptions reading a file can raise for bad input, as opposed to bugs.
-READ_ERRORS = (ValidationError, ValueError, KeyError, IndexError)
+#: X12ParseException is the parser's own report that it could not place a
+#: segment, so it is bad input too and must not escape as a traceback.
+READ_ERRORS = (ValidationError, ValueError, KeyError, IndexError, X12ParseException)
 
 
 @dataclass(frozen=True)
@@ -107,13 +110,23 @@ def _describe(model: Any) -> Transaction:
     )
 
 
-def check(source: str) -> CheckResult:
+def check(source: str, *, allow_paths: bool = True) -> CheckResult:
     """
     Checks X12 text, or the file at a path.
 
+    :param allow_paths: Treat ``source`` as a file path when it names one. Pass
+        ``False`` for input from someone else: it is then only read as X12
+        text, and the result never says whether a path exists.
     :return: whether it is valid, the transactions found, and the problems.
     """
     text = source.lstrip()
+    if not allow_paths and not is_x12_data(text):
+        return CheckResult(
+            valid=False,
+            problems=[
+                Problem("", "file", "not X12 text: X12 begins with an ISA segment")
+            ],
+        )
     if not is_x12_data(text) and not is_x12_file(source):
         exists = (
             pathlib.Path(source).expanduser().exists() if len(source) < 4096 else False
@@ -125,7 +138,9 @@ def check(source: str) -> CheckResult:
         )
         return CheckResult(valid=False, problems=[Problem("", "file", message)])
     try:
-        with X12ModelReader(text if is_x12_data(text) else source) as reader:
+        with X12ModelReader(
+            text if is_x12_data(text) else source, allow_paths=allow_paths
+        ) as reader:
             models = list(reader.models())
     except (IndexError, KeyError):
         return CheckResult(
