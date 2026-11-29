@@ -28,6 +28,13 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   ignore, now raises the same error.
 
 ### Fixed
+- **270: `III*ZZ*41` is accepted in loops 2110C and 2110D.** The III02 code
+  list had `31` twice (`AMBULANCE_LAND` was an alias of
+  `SKILLED_NURSING_FACILITY`) and no `41`, so a 270 carrying `41` was
+  rejected while the 271, whose loops read III02 as free text, accepted it. `41`
+  is now a member of the enum (`AMBULANCE_LAND_41`) in the 270 and in the
+  unused 271 copy, and `AMBULANCE_LAND` keeps resolving to `31`. Inputs that
+  were rejected are now accepted.
 - `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
   tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
   a traceback when the parser cannot place a segment (for example an `HL`
