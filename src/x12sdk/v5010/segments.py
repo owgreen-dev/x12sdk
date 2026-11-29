@@ -390,7 +390,9 @@ class CasSegment(X12Segment):
                 values.get(f"monetary_amount_{i}"),
             )
 
-            if any(adjustment_fields) and not all(adjustment_fields):
+            # a zero amount is a present amount, so test for None, not truthiness
+            present = [f is not None and f != "" for f in adjustment_fields]
+            if any(present) and not all(present):
                 raise ValueError(
                     f"Adjustment set {i} is required to have a reason code, amount, and quantity"
                 )

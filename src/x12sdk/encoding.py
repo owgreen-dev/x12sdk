@@ -33,6 +33,10 @@ class X12JsonEncoder(JSONEncoder):
         elif isinstance(o, bytes):
             return base64.b64encode(o).decode()
         elif isinstance(o, decimal.Decimal):
-            return float(o)
+            # A JSON number when a double holds the value exactly (the usual
+            # case, so existing consumers see no change); otherwise a string,
+            # since a double would silently round it.
+            as_float = float(o)
+            return as_float if decimal.Decimal(repr(as_float)) == o else str(o)
         else:
             return super().default(o)

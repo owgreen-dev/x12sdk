@@ -6,11 +6,22 @@ Base models for X12 parsing and validation.
 
 import abc
 import datetime
+import re
 from decimal import Decimal
 from enum import Enum
 from typing import Any, List, Optional, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+# ASCII digits only: \d would also match Arabic-Indic, full-width and other digits
+_PLAIN_DECIMAL = re.compile(r"-?([0-9]+\.?[0-9]*|\.[0-9]+)")
+
+
+def _is_decimal_field(annotation: Any) -> bool:
+    """True if the annotation is ``Decimal``, or wraps it (Optional, Annotated)."""
+    if annotation is Decimal:
+        return True
+    return any(_is_decimal_field(arg) for arg in get_args(annotation))
 
 
 def _field_type(annotation: Any) -> Any:
@@ -155,6 +166,28 @@ class X12Segment(abc.ABC, BaseModel):
     delimiters: Optional[X12Delimiters] = None
     segment_name: X12SegmentName
     model_config = ConfigDict(use_enum_values=True, extra="forbid")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _refuse_non_plain_decimal_text(cls, values):
+        """
+        An X12 decimal element is digits with an optional leading minus sign
+        and decimal point. The Decimal parser also takes digit separators
+        (``1_000``), exponents (``1E3``) and a plus sign, and the segment would
+        then be written back with different text, so those forms are refused.
+        """
+        if not isinstance(values, dict):
+            return values
+        for name, field in cls.model_fields.items():
+            value = values.get(name)
+            if (
+                isinstance(value, str)
+                and _is_decimal_field(field.annotation)
+                and not _PLAIN_DECIMAL.fullmatch(value.strip())
+            ):
+                # the value is left out: validation messages must not echo file content
+                raise ValueError(f"{name} is not a plain decimal number")
+        return values
 
     def _process_multivalue_field(
         self,

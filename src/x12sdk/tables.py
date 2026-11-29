@@ -254,11 +254,14 @@ def remittance_lines(transaction) -> Iterator[Dict[str, Any]]:
             if patient
             else None,
             patient_first_name=patient.name_first if patient else None,
-            member_id=patient.identification_code if patient else None,
+            member_id=patient.identification_code
+            if patient and patient.identification_code_qualifier == "MI"
+            else None,
         )
         lines = paid.service_lines
         if not lines:
-            yield {column: claim.get(column) for column in REMITTANCE_COLUMNS}
+            row = dict(claim, **claim_adjustments)
+            yield {column: row.get(column) for column in REMITTANCE_COLUMNS}
             continue
         for number, loop_2110 in enumerate(lines, start=1):
             svc = loop_2110.svc_segment
