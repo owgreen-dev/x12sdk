@@ -6,6 +6,77 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Security
+- **The checks added in 3.1.0 accept ASCII digits only.** Python's `\d` also
+  matches Arabic-Indic, full-width and other digits, so the HL number and
+  version shown in messages, the ST01 code that picks the parser, and the
+  plain numbers `spreadsheet_safe` leaves unescaped could be written in other
+  digits. They now must be `0` to `9`: `-٣` is escaped in CSV output, and
+  `ST*٨٣٥` is not a transaction set code. Found by
+  [jcc004](https://github.com/jcc004) in #52.
+
+### Changed
+- A segment that follows the `LE` closing an `LS` to `LE` envelope in a 271
+  (for example `REF`, `DTP`, `MSG` or `N3` after `LE`) is reported by name,
+  for example "REF after LE in loop 2110C", for a subscriber (2110C) and a
+  dependent (2110D). It was reported as an SE segment-count mismatch, which
+  did not say which segment or where. A segment between `LS` and the first
+  `NM1` of the envelope is reported the same way ("inside the LS to LE
+  envelope"). For a parsed file both were already errors, so only the message
+  changes and valid files are unaffected. A model built from a dict or from
+  keyword arguments that carries such a segment, which the model used to
+  ignore, now raises the same error.
+
+### Fixed
+- `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
+  tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
+  a traceback when the parser cannot place a segment (for example an `HL`
+  whose parent does not exist, followed by an `EB`). The file is reported as
+  invalid with the parser's message ("Could not place EB segment ..."), as
+  other malformed files already were.
+- A further 2120 loop (`NM1`) after the `LE` of an `LS` to `LE` envelope in a
+  271 was accepted and written back inside the envelope, ahead of the `LE`.
+  It now raises `X12ParseException` ("NM1 after LE in loop 2110C").
+- **271: an III segment after an EB (loops 2110C and 2110D) failed the
+  transaction.** The 2115 loop model required an LS and an LE inside it, but
+  the parser puts each III in its own 2115 loop and the LS*2120 / LE*2120
+  envelope belongs to the 2110 loop. The 2115 model is now the III segment
+  alone. Files with an III that were rejected before are accepted; nothing
+  accepted before changes. User-visible model change: `Loop2115C` and
+  `Loop2115D` no longer have `ls_segment`, `le_segment`, `loop_2120c` or
+  `loop_2120d`; they were never usable, since a file with an III could not
+  validate.
+- **837I: NM108 and NM109 are optional in the operating physician loop
+  (2310B, NM1*72)**, like the other 2310 loops. A file without them was
+  rejected before and is accepted now.
+- **837I: an NM1 with qualifier P3 raises an error that names it.** The
+  institutional claim has no loop for it; the file was rejected with a
+  message about an SE segment count or a model type. It is still rejected,
+  now with `NM1 segment with entity identifier code P3 is not supported`.
+  The error is now an `X12ParseException`, not a `ValidationError`.
+- **837I: a REF in loop 2310D (rendering provider) failed the transaction.**
+  `Loop2310DRefSegment` was built on the name segment instead of the
+  reference segment, so every REF there was rejected. Files with such a REF
+  are accepted now; nothing accepted before changes.
+- A zero adjustment amount in a `CAS` segment (`CAS*CO*96*0`, or a zero in a
+  later pair) is a present amount and is accepted; it was refused as
+  missing. A reason with no amount, and an amount with no reason, are still
+  refused. A `CAS` amount of 0 with no reason code in pairs 2 to 6, which
+  was accepted by accident, is now refused too.
+- `X12JsonEncoder` no longer rounds a `Decimal` that a double cannot hold.
+  Behaviour change for callers: a value with 16 or more significant
+  digits that does not survive a double unchanged is now written as a JSON string
+  instead of a rounded number; every other `Decimal` is still a JSON number as before.
+- Monetary and other decimal elements written as `1_000`, `1E3` or `+5` are
+  now refused with a validation error; they were accepted and written back
+  as different text. Behaviour change for callers: files carrying those
+  forms that parsed before now fail. Plain forms (`-5.25`, `0.00`, `.5`) are
+  unaffected.
+- `x12sdk.tables`: a claim with no service lines now fills its CO/PR/OA/PI/CR
+  amount columns from its claim-level `CAS` segments, and `member_id` reports
+  an `NM1*QC` identifier only when its qualifier is the member identifier
+  (`MI`).
+
 ## 3.1.0 — 2026-11-28
 
 ### Security
@@ -55,69 +126,6 @@ vulnerability privately.
   can quote a value. Files carry PHI, and error messages end up in logs. The
   HL number is now shown only when it is a plain number, and the original
   error is named by type only; it is still attached as `__cause__`.
-
-### Fixed
-- `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
-  tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
-  a traceback when the parser cannot place a segment (for example an `HL`
-  whose parent does not exist, followed by an `EB`). The file is reported as
-  invalid with the parser's message ("Could not place EB segment ..."), as
-  other malformed files already were.
-### Changed
-- A segment that follows the `LE` closing an `LS` to `LE` envelope in a 271
-  (for example `REF`, `DTP`, `MSG` or `N3` after `LE`) is reported by name,
-  for example "REF after LE in loop 2110C", for a subscriber (2110C) and a
-  dependent (2110D). It was reported as an SE segment-count mismatch, which
-  did not say which segment or where. A segment between `LS` and the first
-  `NM1` of the envelope is reported the same way ("inside the LS to LE
-  envelope"). For a parsed file both were already errors, so only the message
-  changes and valid files are unaffected. A model built from a dict or from
-  keyword arguments that carries such a segment, which the model used to
-  ignore, now raises the same error.
-
-### Fixed
-- A further 2120 loop (`NM1`) after the `LE` of an `LS` to `LE` envelope in a
-  271 was accepted and written back inside the envelope, ahead of the `LE`.
-  It now raises `X12ParseException` ("NM1 after LE in loop 2110C").
-- **271: an III segment after an EB (loops 2110C and 2110D) failed the
-  transaction.** The 2115 loop model required an LS and an LE inside it, but
-  the parser puts each III in its own 2115 loop and the LS*2120 / LE*2120
-  envelope belongs to the 2110 loop. The 2115 model is now the III segment
-  alone. Files with an III that were rejected before are accepted; nothing
-  accepted before changes. User-visible model change: `Loop2115C` and
-  `Loop2115D` no longer have `ls_segment`, `le_segment`, `loop_2120c` or
-  `loop_2120d`; they were never usable, since a file with an III could not
-  validate.
-- **837I: NM108 and NM109 are optional in the operating physician loop
-  (2310B, NM1*72)**, like the other 2310 loops. A file without them was
-  rejected before and is accepted now.
-- **837I: an NM1 with qualifier P3 raises an error that names it.** The
-  institutional claim has no loop for it; the file was rejected with a
-  message about an SE segment count or a model type. It is still rejected,
-  now with `NM1 segment with entity identifier code P3 is not supported`.
-  The error is now an `X12ParseException`, not a `ValidationError`.
-- **837I: a REF in loop 2310D (rendering provider) failed the transaction.**
-  `Loop2310DRefSegment` was built on the name segment instead of the
-  reference segment, so every REF there was rejected. Files with such a REF
-  are accepted now; nothing accepted before changes.
-- A zero adjustment amount in a `CAS` segment (`CAS*CO*96*0`, or a zero in a
-  later pair) is a present amount and is accepted; it was refused as
-  missing. A reason with no amount, and an amount with no reason, are still
-  refused. A `CAS` amount of 0 with no reason code in pairs 2 to 6, which
-  was accepted by accident, is now refused too.
-- `X12JsonEncoder` no longer rounds a `Decimal` that a double cannot hold.
-  Behaviour change for callers: a value with 16 or more significant
-  digits that does not survive a double unchanged is now written as a JSON string
-  instead of a rounded number; every other `Decimal` is still a JSON number as before.
-- Monetary and other decimal elements written as `1_000`, `1E3` or `+5` are
-  now refused with a validation error; they were accepted and written back
-  as different text. Behaviour change for callers: files carrying those
-  forms that parsed before now fail. Plain forms (`-5.25`, `0.00`, `.5`) are
-  unaffected.
-- `x12sdk.tables`: a claim with no service lines now fills its CO/PR/OA/PI/CR
-  amount columns from its claim-level `CAS` segments, and `member_id` reports
-  an `NM1*QC` identifier only when its qualifier is the member identifier
-  (`MI`).
 
 ## 3.0.0 — 2026-11-28
 

@@ -64,7 +64,7 @@ def get_latest_implementation_version(requested_version: str) -> str:
             requested_version
             if isinstance(requested_version, str)
             # the shape of a real version: 004010, 005010X221A1, ...
-            and re.fullmatch(r"00\d{3}0(X\d{3}(A\d)?)?", requested_version)
+            and re.fullmatch(r"00[0-9]{3}0(X[0-9]{3}(A[0-9])?)?", requested_version)
             else "(not a version identifier)"
         )
         raise KeyError(

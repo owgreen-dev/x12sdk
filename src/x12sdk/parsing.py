@@ -353,7 +353,7 @@ class X12Parser(ABC):
                 hl_id = hl_segment.get("hierarchical_id_number")
                 hl_text = (
                     hl_id
-                    if isinstance(hl_id, str) and re.fullmatch(r"\d{1,12}", hl_id)
+                    if isinstance(hl_id, str) and re.fullmatch(r"[0-9]{1,12}", hl_id)
                     else "not a plain number"
                     if hl_id
                     else None
@@ -428,7 +428,7 @@ def _transaction_module(
         implementation_version
     )
     if not isinstance(transaction_code, str) or not re.fullmatch(
-        r"\d{3}", transaction_code
+        r"[0-9]{3}", transaction_code
     ):
         raise KeyError("ST01 is not a transaction set identifier code")
     major_version = parse_x12_major_version(implementation_version)

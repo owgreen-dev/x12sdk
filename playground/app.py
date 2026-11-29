@@ -60,7 +60,7 @@ def _cell(value):
 # Mirrors x12sdk.tables.spreadsheet_safe (added after 2.4.1, which the Space
 # runs): text a spreadsheet would run as a formula gets a leading apostrophe.
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_PLAIN_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+_PLAIN_NUMBER = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)")
 
 
 def _csv_cell(text):

@@ -222,3 +222,35 @@ def test_an_unknown_transaction_code_is_reported_as_unsupported():
     with pytest.raises(KeyError, match="Transaction set 999 .* is not supported"):
         with X12ModelReader(text) as reader:
             list(reader.models())
+
+
+# --- digits are ASCII digits ---------------------------------------------------------
+# Python's \d also matches Arabic-Indic, full-width and other digits (found by
+# jcc004 in #52), so every check that lets a value through as "a number" or
+# "an identifier" uses [0-9].
+
+ARABIC_INDIC_835 = "٨٣٥"  # "835" in Arabic-Indic digits
+
+
+def test_a_transaction_code_in_other_digits_is_not_a_code():
+    text = generate_835(seed=1, claims=1).replace(
+        "ST*835*", f"ST*{ARABIC_INDIC_835}*", 1
+    )
+    with pytest.raises(KeyError, match="not a transaction set identifier code"):
+        with X12ModelReader(text) as reader:
+            list(reader.models())
+
+
+@pytest.mark.parametrize("value", ["-٣", "+１"])
+def test_a_formula_prefix_with_other_digits_is_still_escaped(value):
+    from x12sdk.tables import spreadsheet_safe
+
+    assert spreadsheet_safe(value) == "'" + value
+
+
+def test_a_version_in_other_digits_is_not_quoted():
+    from x12sdk.support import get_latest_implementation_version
+
+    with pytest.raises(KeyError) as raised:
+        get_latest_implementation_version("00٥٠١٠")
+    assert "٥" not in str(raised.value)

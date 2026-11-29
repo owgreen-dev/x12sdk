@@ -46,7 +46,7 @@ from .io import X12ModelReader
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
 # free text, so a crafted file could otherwise run a formula in Excel.
 _FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
-_PLAIN_NUMBER = re.compile(r"[+-]?(\d+(\.\d*)?|\.\d+)")
+_PLAIN_NUMBER = re.compile(r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)")
 
 
 def spreadsheet_safe(value: Any) -> Any:
