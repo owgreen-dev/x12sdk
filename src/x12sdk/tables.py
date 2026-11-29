@@ -379,10 +379,10 @@ def claim_lines(transaction) -> Iterator[Dict[str, Any]]:
             yield {column: full.get(column) for column in CLAIM_COLUMNS}
 
 
-def _transactions(source) -> Iterator[Any]:
+def _transactions(source, allow_paths: bool = True) -> Iterator[Any]:
     """A model, an iterable of models, X12 text, or a path to an X12 file."""
     if isinstance(source, str):
-        with X12ModelReader(source) as reader:
+        with X12ModelReader(source, allow_paths=allow_paths) as reader:
             yield from reader.models()
     elif hasattr(source, "header"):
         yield source
@@ -390,7 +390,7 @@ def _transactions(source) -> Iterator[Any]:
         yield from source
 
 
-def iter_lines(source) -> Iterator[Dict[str, Any]]:
+def iter_lines(source, *, allow_paths: bool = True) -> Iterator[Dict[str, Any]]:
     """
     Rows for every 835 and 837 transaction in ``source``, one per service line.
 
@@ -398,8 +398,11 @@ def iter_lines(source) -> Iterator[Dict[str, Any]]:
     835 have :data:`REMITTANCE_COLUMNS`; rows from an 837 have
     :data:`CLAIM_COLUMNS`. A file normally holds one kind; to split a mixed
     one, filter on ``transaction_set``.
+
+    :param allow_paths: Treat a string naming an X12 file as that file. Pass
+        ``False`` for input from someone else, so it is only read as X12 text.
     """
-    for transaction in _transactions(source):
+    for transaction in _transactions(source, allow_paths):
         code = transaction.header.st_segment.transaction_set_identifier_code
         if code in ("835", "837") and not hasattr(transaction, "claims"):
             raise ValueError(
@@ -412,9 +415,9 @@ def iter_lines(source) -> Iterator[Dict[str, Any]]:
             yield from claim_lines(transaction)
 
 
-def read_lines(source) -> List[Dict[str, Any]]:
+def read_lines(source, *, allow_paths: bool = True) -> List[Dict[str, Any]]:
     """:func:`iter_lines` as a list."""
-    return list(iter_lines(source))
+    return list(iter_lines(source, allow_paths=allow_paths))
 
 
 def _columns_for(rows: Sequence[Dict[str, Any]]) -> Sequence[str]:
@@ -431,7 +434,7 @@ def _columns_for(rows: Sequence[Dict[str, Any]]) -> Sequence[str]:
     )
 
 
-def to_dataframe(source):
+def to_dataframe(source, *, allow_paths: bool = True):
     """
     The service-line rows of ``source`` as a pandas ``DataFrame``.
 
@@ -444,11 +447,13 @@ def to_dataframe(source):
             "to_dataframe requires pandas. Install it with: "
             "pip install 'x12sdk[pandas]'"
         ) from exc
-    rows = read_lines(source)
+    rows = read_lines(source, allow_paths=allow_paths)
     return pd.DataFrame.from_records(rows, columns=list(_columns_for(rows)))
 
 
-def write_csv(source, out: TextIO, escape_formulas: bool = True) -> int:
+def write_csv(
+    source, out: TextIO, escape_formulas: bool = True, *, allow_paths: bool = True
+) -> int:
     """
     Writes the service-line rows of ``source`` as CSV to ``out``.
 
@@ -456,9 +461,11 @@ def write_csv(source, out: TextIO, escape_formulas: bool = True) -> int:
         formula with an apostrophe (see :func:`spreadsheet_safe`). Leave it on
         for any file you did not create yourself; turn it off only when the
         CSV goes to a program, not a spreadsheet.
+    :param allow_paths: Treat a string naming an X12 file as that file. Pass
+        ``False`` for input from someone else, so it is only read as X12 text.
     :return: The number of rows written, not counting the header.
     """
-    rows = read_lines(source)
+    rows = read_lines(source, allow_paths=allow_paths)
     writer = csv.DictWriter(
         out, fieldnames=list(_columns_for(rows)), lineterminator="\n"
     )

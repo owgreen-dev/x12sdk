@@ -9,7 +9,17 @@ and overriden as necessary to support a transaction's specific validation and us
 import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Annotated, ClassVar, Dict, List, Literal, Optional, Tuple, Union
+from typing import (
+    Annotated,
+    ClassVar,
+    Dict,
+    FrozenSet,
+    List,
+    Literal,
+    Optional,
+    Tuple,
+    Union,
+)
 
 from pydantic import (
     Field,
@@ -1895,6 +1905,11 @@ class IsaSegment(X12Segment):
     acknowledgment_requested: str = Field(min_length=1, max_length=1)
     interchange_usage_indicator: str = Field(min_length=1, max_length=1)
     component_element_separator: str = Field(min_length=1, max_length=1)
+
+    # ISA11 and ISA16 hold delimiter characters by definition.
+    x12_delimiter_fields: ClassVar[FrozenSet[str]] = frozenset(
+        {"repetition_separator", "component_element_separator"}
+    )
 
     _validate_interchange_date = field_validator("interchange_date")(
         parse_interchange_date

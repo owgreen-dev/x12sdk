@@ -122,7 +122,7 @@ def inspect(text):
                 ],
             }
         )
-    result = check(text)
+    result = check(text, allow_paths=False)
     out = {
         "valid": result.valid,
         "transactions": [asdict(t) for t in result.transactions],
@@ -130,7 +130,7 @@ def inspect(text):
     }
     if result.valid:
         try:
-            rows = read_lines(text)
+            rows = read_lines(text, allow_paths=False)
         except ValueError as error:  # e.g. a 4010 file: valid, but no table
             out["table_note"] = str(error)
         else:
@@ -188,7 +188,7 @@ def match(claims_text, remittance_text):
             raise ValueError(
                 f"the {name} file is not X12: X12 begins with an ISA segment"
             )
-    rows = list(match_rows(claims_text, remittance_text))
+    rows = list(match_rows(claims_text, remittance_text, allow_paths=False))
     return json.dumps({"matches": _table(MATCH_COLUMNS, rows)})
 
 

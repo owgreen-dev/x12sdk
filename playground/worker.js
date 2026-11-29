@@ -3,7 +3,7 @@
 // everything a visitor opens is processed here, in their own browser.
 
 const PYODIDE_VERSION = "314.0.7";
-const X12SDK_VERSION = "3.0.0";
+const X12SDK_VERSION = "3.1.0";
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`;
 
 async function start() {

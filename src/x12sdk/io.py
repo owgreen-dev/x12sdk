@@ -49,15 +49,21 @@ class X12SegmentReader:
     Buffer size is configured using the config/env variable X12_READER_BUFFER_SIZE (default = 1MB).
     """
 
-    def __init__(self, x12_input: str) -> None:
+    def __init__(self, x12_input: str, *, allow_paths: bool = True) -> None:
         """
         Initializes the X12SegmentReader with a x12 input.
         The x12 input may be a message payload or a path to a x12 file.
 
         :param x12_input: The X12 Message or a path to a X12 file
+        :param allow_paths: Read ``x12_input`` as a file path when it names an
+            X12 file. Pass ``False`` whenever the input comes from someone
+            else (an upload, a request, an AI assistant), so it is only ever
+            treated as X12 text and cannot make the reader open a file on
+            this machine.
         """
 
         self._x12_input: str = x12_input
+        self._allow_paths: bool = allow_paths
 
         # set in __enter__
         self._buffer_size: Optional[int] = None
@@ -88,10 +94,15 @@ class X12SegmentReader:
         :return: The X12SegmentReader instance
         :raise: ValueError if the x12 input is invalid
         """
-        if is_x12_file(self._x12_input):
+        if self._allow_paths and is_x12_file(self._x12_input):
             self._x12_stream = open(self._x12_input, "r")
         elif is_x12_data(self._x12_input):
             self._x12_stream = StringIO(self._x12_input)
+        elif not self._allow_paths:
+            raise ValueError(
+                "expected X12 text beginning with ISA; file paths are not read "
+                "(allow_paths=False)"
+            )
         else:
             msg = f"Invalid x12_input {type(self._x12_input)}. Expecting string or file path"
             raise ValueError(msg)
@@ -159,7 +170,13 @@ class X12ModelReader:
           # do something interesting
     """
 
-    def __init__(self, x12_input: str, output_delimiters: bool = False) -> None:
+    def __init__(
+        self,
+        x12_input: str,
+        output_delimiters: bool = False,
+        *,
+        allow_paths: bool = True,
+    ) -> None:
         """
         Initializes the X12ModelReader with a x12_input.
         The x12 input may be a message payload or a path to a x12 file.
@@ -167,8 +184,13 @@ class X12ModelReader:
         :param x12_input: The X12 Message or a path to a X12 file
         :param output_delimiters: Set to True to include delimiter metadata in the model with each segment.
             Defaults to False
+        :param allow_paths: Read ``x12_input`` as a file path when it names an
+            X12 file. Pass ``False`` for input from someone else, so it is only
+            ever treated as X12 text.
         """
-        self._x12_segment_reader: X12SegmentReader = X12SegmentReader(x12_input)
+        self._x12_segment_reader: X12SegmentReader = X12SegmentReader(
+            x12_input, allow_paths=allow_paths
+        )
         self.output_delimiters = output_delimiters
 
     def __enter__(self) -> "X12ModelReader":
