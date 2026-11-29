@@ -6,6 +6,8 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+## 3.1.0 — 2026-11-28
+
 ### Security
 Found in a review of how the library treats input from someone else; the new
 [Handling untrusted input](https://owgreen-dev.github.io/x12sdk/security.html)
