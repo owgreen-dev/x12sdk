@@ -23,7 +23,9 @@ tab, so your file is never uploaded. Guides and the API reference are at
 - **For AI assistants:** an [MCP server](#ai-assistants-mcp) that reads,
   checks and generates X12 through the library.
 
-Everything runs locally; no file is uploaded anywhere.
+Everything runs locally; no file is uploaded anywhere. Building a service on
+it? Read [Handling untrusted input](https://owgreen-dev.github.io/x12sdk/security.html)
+(pass `allow_paths=False` for files you receive).
 
 ## Common tasks
 

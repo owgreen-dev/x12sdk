@@ -93,7 +93,7 @@ class Match:
         return "paid" if self.paid > 0 else "denied"
 
 
-def _transactions(sources) -> Iterator[Any]:
+def _transactions(sources, allow_paths: bool = True) -> Iterator[Any]:
     """Text, a path, a model, or any iterable of those."""
     if isinstance(sources, (str, bytes)) or hasattr(sources, "header"):
         sources = [sources]
@@ -101,12 +101,12 @@ def _transactions(sources) -> Iterator[Any]:
         if hasattr(source, "header"):
             yield source
         else:
-            with X12ModelReader(source) as reader:
+            with X12ModelReader(source, allow_paths=allow_paths) as reader:
                 yield from reader.models()
 
 
-def _claims_of(sources, code: str) -> Iterator[Any]:
-    for transaction in _transactions(sources):
+def _claims_of(sources, code: str, allow_paths: bool = True) -> Iterator[Any]:
+    for transaction in _transactions(sources, allow_paths):
         if transaction.header.st_segment.transaction_set_identifier_code != code:
             continue
         if not hasattr(transaction, "claims"):
@@ -116,20 +116,22 @@ def _claims_of(sources, code: str) -> Iterator[Any]:
         yield from transaction.claims()
 
 
-def match_claims(claims, remittances) -> List[Match]:
+def match_claims(claims, remittances, *, allow_paths: bool = True) -> List[Match]:
     """
     Pairs every claim with every payment that answers it.
 
     :param claims: 837 files, text or models (one or an iterable).
     :param remittances: 835 files, text or models (one or an iterable).
+    :param allow_paths: Treat a string naming an X12 file as that file. Pass
+        ``False`` for input from someone else, so it is only read as X12 text.
     :return: One :class:`Match` per patient control number: the claims' numbers
         in file order, then numbers only the remittances carry.
     """
     submitted: Dict[str, List[SubmittedClaim]] = {}
-    for claim in _claims_of(claims, "837"):
+    for claim in _claims_of(claims, "837", allow_paths):
         submitted.setdefault(claim.patient_control_number, []).append(claim)
     paid: Dict[str, List[PaidClaim]] = {}
-    for payment in _claims_of(remittances, "835"):
+    for payment in _claims_of(remittances, "835", allow_paths):
         paid.setdefault(payment.patient_control_number, []).append(payment)
 
     order = list(submitted) + [n for n in paid if n not in submitted]
@@ -143,12 +145,14 @@ def match_claims(claims, remittances) -> List[Match]:
     ]
 
 
-def match_rows(claims, remittances) -> Iterable[Dict[str, Any]]:
+def match_rows(
+    claims, remittances, *, allow_paths: bool = True
+) -> Iterable[Dict[str, Any]]:
     """
     :func:`match_claims` as flat rows with :data:`MATCH_COLUMNS`, ready for a
     CSV or a DataFrame.
     """
-    for match in match_claims(claims, remittances):
+    for match in match_claims(claims, remittances, allow_paths=allow_paths):
         yield {
             "patient_control_number": match.patient_control_number,
             "outcome": match.outcome,
