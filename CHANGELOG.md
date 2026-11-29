@@ -7,6 +7,10 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Security
+- **The LX assigned number accepts ASCII digits only.** `LX01` used the
+  pattern `\d{1,6}`, which also matches Arabic-Indic and full-width digits, so
+  `LX*١٢٣~` was accepted. It now must be `0` to `9`, as in the checks
+  added in 3.1.0.
 - **The checks added in 3.1.0 accept ASCII digits only.** Python's `\d` also
   matches Arabic-Indic, full-width and other digits, so the HL number and
   version shown in messages, the ST01 code that picks the parser, and the

@@ -2065,7 +2065,7 @@ class LxSegment(X12Segment):
     # LX01 (DE 554) is an N0 element. It is kept as the digit string that
     # appeared in the transaction so that values such as "01" round-trip
     # byte-for-byte; use int() when a number is needed.
-    assigned_number: Annotated[str, StringConstraints(pattern=r"^\d{1,6}$")]
+    assigned_number: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,6}$")]
 
 
 class MeaSegment(X12Segment):
