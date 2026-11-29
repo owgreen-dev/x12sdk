@@ -28,6 +28,15 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   ignore, now raises the same error.
 
 ### Fixed
+- **835 CLP06 accepts `11`, `BL`, `CI` and `FI`, and any other one- or
+  two-character value.** The CLP06 code list lacked four codes that the 837
+  SBR09 list has, so a valid remittance carrying one of them was rejected. The
+  four are now members of the enum (`ClpSegment.ClaimFilingIndicatorCode`), and
+  an unlisted value of one or two characters is kept as a plain string and
+  written back unchanged, as for the 271 EB03. Inputs that were rejected are
+  now accepted; an empty value and one longer than two characters are still
+  rejected. The field's JSON schema is now `anyOf` the enum and a string of one
+  or two characters, where it was a reference to the enum.
 - `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
   tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
   a traceback when the parser cannot place a segment (for example an `HL`
