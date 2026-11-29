@@ -28,14 +28,12 @@ from __future__ import annotations
 import functools
 from typing import Any, Dict, List, Optional
 
-from pydantic import ValidationError
-
 from . import __version__
 from .generate import generate_claim_pair as _generate_claim_pair
 from .generate.cli import _SETS
 from .io import X12ModelReader
 from .support import is_x12_data, is_x12_file
-from .validation import problems
+from .validation import READ_ERRORS, problems
 
 INSTRUCTIONS = """
 Tools for ASC X12 5010 health care transactions: 837P/837I/837D claims, 835
@@ -94,7 +92,7 @@ def validate_x12(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"valid": False, "transactions": [], "errors": _errors(error)}
     return {
         "valid": bool(models),
@@ -113,7 +111,7 @@ def parse_x12(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"transactions": [], "errors": _errors(error)}
     return {
         "transactions": [
@@ -178,7 +176,7 @@ def list_claims(x12: str) -> Dict[str, Any]:
     """
     try:
         models = _read(x12)
-    except (ValidationError, ValueError, KeyError, IndexError) as error:
+    except READ_ERRORS as error:
         return {"claims": [], "errors": _errors(error)}
     claims = []
     skipped = []

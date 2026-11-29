@@ -28,10 +28,13 @@ from typing import Any, List, Optional, Sequence
 from pydantic import ValidationError
 
 from .io import X12ModelReader
+from .parsing import X12ParseException
 from .support import is_x12_data, is_x12_file
 
 #: The exceptions reading a file can raise for bad input, as opposed to bugs.
-READ_ERRORS = (ValidationError, ValueError, KeyError, IndexError)
+#: X12ParseException is the parser's own report that it could not place a
+#: segment, so it is bad input too and must not escape as a traceback.
+READ_ERRORS = (ValidationError, ValueError, KeyError, IndexError, X12ParseException)
 
 
 @dataclass(frozen=True)

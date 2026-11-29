@@ -15,6 +15,14 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   HL number is now shown only when it is a plain number, and the original
   error is named by type only; it is still attached as `__cause__`.
 
+### Fixed
+- `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
+  tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
+  a traceback when the parser cannot place a segment (for example an `HL`
+  whose parent does not exist, followed by an `EB`). The file is reported as
+  invalid with the parser's message ("Could not place EB segment ..."), as
+  other malformed files already were.
+
 ## 3.0.0 — 2026-11-28
 
 Loops and segments that the implementation guides let repeat are now lists in
