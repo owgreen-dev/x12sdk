@@ -15,6 +15,7 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.viewcode",
     "sphinx.ext.intersphinx",
+    "sphinx_sitemap",
 ]
 
 source_suffix = {".md": "markdown"}
@@ -46,8 +47,15 @@ def setup(app):
 
 
 html_theme = "furo"
-html_title = f"x12sdk {release}"
+# The home page's title is this alone, and other pages read "<page> - this",
+# so it says what the library does for anyone searching.
+html_title = "x12sdk: Python HIPAA X12 835/837 parser and generator"
 html_baseurl = "https://owgreen-dev.github.io/x12sdk/"
+# sitemap.xml for search engines, at the site root with no version in the URLs.
+sitemap_url_scheme = "{link}"
+# llms.txt, a plain-text map of the docs for AI assistants, is copied to the
+# site root as it is.
+html_extra_path = ["_extra"]
 html_theme_options = {
     "source_repository": "https://github.com/owgreen-dev/x12sdk/",
     "source_branch": "main",
@@ -67,3 +75,4 @@ html_theme_options = {
     ],
 }
 html_static_path = []
+templates_path = ["_templates"]

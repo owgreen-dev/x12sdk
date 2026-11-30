@@ -1,3 +1,9 @@
+---
+myst:
+  html_meta:
+    description: "Generate synthetic HIPAA X12 837 claims and 835 remittances in Python for testing, with no PHI, from a seed."
+---
+
 # Generating synthetic files
 
 There is no shareable corpus of real X12: every claim and remittance carries

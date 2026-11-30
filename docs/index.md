@@ -1,4 +1,10 @@
-# x12sdk
+---
+myst:
+  html_meta:
+    description: "Parse, validate and generate HIPAA X12 files in Python: 835 remittances to CSV, 837 claims, 834, 270/271, 276/277, and synthetic test data with no PHI."
+---
+
+# x12sdk: parse, validate and generate HIPAA X12 files in Python
 
 Read, check and generate HIPAA X12 health care transactions in Python:
 claims (837P, 837I, 837D), remittances (835), eligibility (270/271), claim

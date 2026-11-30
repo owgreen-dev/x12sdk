@@ -77,6 +77,16 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   an `NM1*QC` identifier only when its qualifier is the member identifier
   (`MI`).
 
+### Documentation and packaging
+- The documentation site has a `sitemap.xml` and an `llms.txt` (a plain-text
+  map of the docs for AI assistants), and its pages carry descriptive titles
+  and search descriptions, so search engines can find and summarise them.
+- The package is marked Beta rather than Alpha. Its PyPI home page link now
+  goes to the documentation, and its summary leads with what it does: parse,
+  validate and generate HIPAA X12 files.
+- The GitHub Actions used by CI, the docs build and the release are updated to
+  their current major versions (#44).
+
 ## 3.1.0 — 2026-11-28
 
 ### Security

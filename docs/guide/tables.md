@@ -1,3 +1,9 @@
+---
+myst:
+  html_meta:
+    description: "Turn an 835 remittance or 837 claim file into a CSV or pandas DataFrame in Python, one row per service line."
+---
+
 # Tables: an 835 or 837 as rows
 
 The most common thing anyone does with an 835 is put it in a spreadsheet. An
