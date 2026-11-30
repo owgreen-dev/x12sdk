@@ -6,6 +6,8 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+## 3.2.0 — 2026-11-30
+
 ### Security
 - **The checks added in 3.1.0 accept ASCII digits only.** Python's `\d` also
   matches Arabic-Indic, full-width and other digits, so the HL number and

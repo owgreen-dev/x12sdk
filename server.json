@@ -7,19 +7,19 @@
     "url": "https://github.com/owgreen-dev/x12sdk",
     "source": "github"
   },
-  "version": "3.1.0",
+  "version": "3.2.0",
   "packages": [
     {
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "x12sdk",
-      "version": "3.1.0",
+      "version": "3.2.0",
       "runtimeHint": "uvx",
       "runtimeArguments": [
         {
           "type": "named",
           "name": "--from",
-          "value": "x12sdk[mcp]==3.1.0"
+          "value": "x12sdk[mcp]==3.2.0"
         },
         {
           "type": "positional",
