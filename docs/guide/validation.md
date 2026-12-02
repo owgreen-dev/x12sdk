@@ -1,3 +1,9 @@
+---
+myst:
+  html_meta:
+    description: "Validate HIPAA X12 835 and 837 files in Python or from the command line, and see exactly where a file breaks and why."
+---
+
 # Checking files
 
 ```shell

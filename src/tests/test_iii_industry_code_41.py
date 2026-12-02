@@ -6,9 +6,11 @@ Pinned here:
 - the value "41" is accepted in III02 and written back unchanged, in the 270
   and in the 271;
 - the values 21, 31, 42 and 99 stay accepted (controls);
-- both names the enum has for "31", SKILLED_NURSING_FACILITY and
-  AMBULANCE_LAND, keep resolving to "31", in both transactions, so a fix
-  cannot drop an old name;
+- in the III02 enum of both transactions, AMBULANCE_LAND is "41" and
+  SKILLED_NURSING_FACILITY is "31", each a member of its own;
+- the enum has no member named AMBULANCE_LAND_41;
+- SKILLED_NURSING_FACILITY and AMBULANCE_LAND are the only names for "31"
+  and "41", and neither is an alias;
 - a malformed value is rejected (control): empty or three characters in the
   270; empty only in the 271, whose loops use the shared IiiSegment with a
   free-string III02 (the 271 enum class is not used by its loops).
@@ -122,11 +124,44 @@ def test_271_iii02_round_trips(code):
     assert_round_trip(build_271(f"III*ZZ*{code}"))
 
 
-@pytest.mark.parametrize("iii_class", [Iii270, Iii271], ids=["270", "271"])
-def test_both_names_for_31_still_resolve(iii_class):
-    assert iii_class.IndustryCode.SKILLED_NURSING_FACILITY.value == "31"
-    assert iii_class.IndustryCode.AMBULANCE_LAND.value == "31"
-    assert iii_class.IndustryCode["AMBULANCE_LAND"] == iii_class.IndustryCode("31")
+BOTH_CLASSES = pytest.mark.parametrize(
+    "iii_class", [Iii270, Iii271], ids=["270", "271"]
+)
+
+
+@BOTH_CLASSES
+def test_ambulance_land_is_41(iii_class):
+    codes = iii_class.IndustryCode
+    assert codes.AMBULANCE_LAND.value == "41"
+    assert codes["AMBULANCE_LAND"] is codes("41")
+    assert codes("41").name == "AMBULANCE_LAND"
+
+
+@BOTH_CLASSES
+def test_skilled_nursing_facility_stays_31(iii_class):
+    codes = iii_class.IndustryCode
+    assert codes.SKILLED_NURSING_FACILITY.value == "31"
+    assert codes["SKILLED_NURSING_FACILITY"] is codes("31")
+    assert codes("31").name == "SKILLED_NURSING_FACILITY"
+
+
+@BOTH_CLASSES
+def test_no_member_named_ambulance_land_41(iii_class):
+    assert "AMBULANCE_LAND_41" not in iii_class.IndustryCode.__members__
+
+
+@BOTH_CLASSES
+def test_names_for_31_and_41_are_not_aliases(iii_class):
+    # __members__ includes alias names; an alias reports its target's name.
+    names = {
+        name: (member.name, member.value)
+        for name, member in iii_class.IndustryCode.__members__.items()
+        if member.value in ("31", "41")
+    }
+    assert names == {
+        "SKILLED_NURSING_FACILITY": ("SKILLED_NURSING_FACILITY", "31"),
+        "AMBULANCE_LAND": ("AMBULANCE_LAND", "41"),
+    }
 
 
 @pytest.mark.parametrize("value", ["", "411"])

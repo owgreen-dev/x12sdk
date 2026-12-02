@@ -1,3 +1,9 @@
+---
+myst:
+  html_meta:
+    description: "Match 837 claims to the 835 remittances that paid them in Python, and generate matched synthetic claim and remittance pairs."
+---
+
 # Pairs and matching
 
 ## Matching your own files

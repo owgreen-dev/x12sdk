@@ -561,10 +561,7 @@ class Loop2110IiiSegment(IiiSegment):
         NURSING_FACILITY = "32"
         CUSTODIAL_CARE_FACILITY = "33"
         HOSPICE = "34"
-        AMBULANCE_LAND = "31"
-        # AMBULANCE_LAND above is an alias of "31", a duplicate kept so the
-        # name still resolves; "41" had no member and is added here.
-        AMBULANCE_LAND_41 = "41"
+        AMBULANCE_LAND = "41"
         AMBULANCE_AIR_OR_WATER = "42"
         INDEPENDENT_CLINIC = "49"
         FEDERALLY_QUALIFIED_HEALTH_CENTER = "50"

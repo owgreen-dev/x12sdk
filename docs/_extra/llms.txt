@@ -1,0 +1,30 @@
+# x12sdk
+
+> x12sdk is an Apache-2.0 Python library to parse, validate and generate HIPAA X12 health care files: 835 remittances, 837P/837I/837D claims, 834 enrollment, 270/271 eligibility and 276/277 claim status (version 005010). It parses each file into typed Pydantic v2 models, reports where a file breaks and why, flattens 835s and 837s to one row per service line (CSV or pandas), and generates realistic synthetic files with no PHI, including matched claim and remittance pairs. It runs locally, needs no network access, and includes an MCP server for AI assistants.
+
+Install with `pip install x12sdk`. Command line tools: `x12sdk-table`, `x12sdk-validate`, `x12sdk-generate`, `x12sdk-mcp`.
+
+## Guides
+
+- [Reading and writing X12](https://owgreen-dev.github.io/x12sdk/guide/reading.html): parse a file into models and write it back
+- [Tables](https://owgreen-dev.github.io/x12sdk/guide/tables.html): an 835 or 837 as rows, to CSV or a pandas DataFrame
+- [Checking files](https://owgreen-dev.github.io/x12sdk/guide/validation.html): validate a file and see where it breaks
+- [Generating synthetic files](https://owgreen-dev.github.io/x12sdk/guide/generating.html): seeded synthetic 837, 835, 834, 270/271 and 276/277 files
+- [Pairs and matching](https://owgreen-dev.github.io/x12sdk/guide/matching.html): match claims to the remittances that paid them
+- [Denial analytics](https://owgreen-dev.github.io/x12sdk/guide/denials.html): adjustments and denial reasons across remittances
+- [Command line](https://owgreen-dev.github.io/x12sdk/guide/cli.html)
+- [MCP server for AI assistants](https://owgreen-dev.github.io/x12sdk/guide/mcp.html)
+
+## Reference
+
+- [Install](https://owgreen-dev.github.io/x12sdk/install.html)
+- [API reference](https://owgreen-dev.github.io/x12sdk/api.html)
+- [Handling untrusted input](https://owgreen-dev.github.io/x12sdk/security.html): allow_paths=False and what the library protects against
+- [Upgrading to 3.0](https://owgreen-dev.github.io/x12sdk/upgrading.html)
+- [Migrating from linuxforhealth-x12](https://owgreen-dev.github.io/x12sdk/migrating.html)
+
+## Optional
+
+- [Source code](https://github.com/owgreen-dev/x12sdk)
+- [Browser playground](https://huggingface.co/spaces/owgreen-dev/x12sdk-playground): runs in the browser, nothing uploaded
+- [Synthetic dataset](https://huggingface.co/datasets/owgreen-dev/x12sdk): 30,000 claims with their remittances
