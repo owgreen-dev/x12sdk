@@ -110,6 +110,25 @@ def _describe(model: Any) -> Transaction:
     )
 
 
+def _unsupported_cause(error: Exception) -> Optional[str]:
+    """
+    The reader's own message when the file is well formed but names something
+    the library does not support (an unknown segment, an unsupported transaction
+    set or version), otherwise None. Those are raised as a KeyError with a
+    message written for that purpose; any other KeyError or IndexError is a
+    file the reader could not get through at all.
+    """
+    if not isinstance(error, KeyError) or not error.args:
+        return None
+    message = error.args[0]
+    if isinstance(message, str) and (
+        message.startswith("Unsupported segment ")
+        or message.endswith(" is not supported")
+    ):
+        return message
+    return None
+
+
 def check(source: str, *, allow_paths: bool = True) -> CheckResult:
     """
     Checks X12 text, or the file at a path.
@@ -142,7 +161,13 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
             text if is_x12_data(text) else source, allow_paths=allow_paths
         ) as reader:
             models = list(reader.models())
-    except (IndexError, KeyError):
+    except (IndexError, KeyError) as error:
+        cause = _unsupported_cause(error)
+        if cause is not None:
+            # The library's own message: it names the segment, transaction set
+            # or version and never quotes file content that is not a plain
+            # identifier, so it is safe to show.
+            return CheckResult(valid=False, problems=[Problem("", "file", cause)])
         return CheckResult(
             valid=False,
             problems=[

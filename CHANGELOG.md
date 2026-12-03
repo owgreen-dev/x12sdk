@@ -40,6 +40,16 @@ The changes below were contributed by [jcc004](https://github.com/jcc004).
   accepted; an empty value and one longer than two characters are still
   rejected. The field's JSON schema is now `anyOf` the enum and a string of one
   or two characters, where it was a reference to the enum (#59).
+- `x12sdk.validation.check` and `x12sdk-validate` now report the real cause when
+  a file is well formed but names something the library does not support: an
+  unknown segment (including one after the `IEA`), a transaction set that is not
+  supported, or an unsupported `GS08` version. They reported "the interchange
+  envelope is incomplete or malformed" for all of these, which was wrong and
+  gave no way to find the problem. The message is the reader's own: it names a
+  segment, a three-digit transaction set or a version only when the value has
+  that shape, and otherwise says "(not a segment identifier)" or "(not a version
+  identifier)", so file content does not reach the message. A file whose
+  envelope really is cut off is reported as before.
 
 ## 3.2.0 — 2026-11-30
 
