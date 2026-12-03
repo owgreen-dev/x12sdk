@@ -6,12 +6,12 @@ segment model.
 
 What is pinned: the 837 SBR09 field of this library already accepts the
 values 11, BL, CI and FI, so CLP06 must accept them too, and write each back
-unchanged. Every value CLP06 accepts today stays accepted. The enum is a list
-of values the library knows by name, not a gate: a well-formed value that is
-in no list (`ZY`) is accepted and written back unchanged, as the 271 EB03
-field does for an unknown well-formed service type code. A malformed value
-(empty, or longer than the two characters the element allows) is still
-rejected.
+unchanged. They are not members of the CLP06 enum: they are accepted the way
+any well-formed value outside the enum (`ZY`) is, as the 271 EB03 field does
+for an unknown well-formed service type code. The enum is a list of values the
+library knows by name, not a gate, and its values are pinned here exactly.
+Every listed value stays accepted. A malformed value (empty, or longer than the
+two characters the element allows) is still rejected.
 
 Every input is built inline from invented values.
 """
@@ -29,7 +29,8 @@ from .healthcare_claim_payment.hard_835_support import (
     segment,
 )
 
-NEW_VALUES = ["11", "BL", "CI", "FI"]
+UNLISTED_837_VALUES = ["11", "BL", "CI", "FI"]
+# The values of the CLP06 enum, in sorted order.
 LISTED_VALUES = [
     "12",
     "13",
@@ -84,15 +85,14 @@ def written_clp06(text: str) -> str:
 # --- the 835 transaction (5010) ----------------------------------------------
 
 
-@pytest.mark.parametrize("filing", NEW_VALUES)
+@pytest.mark.parametrize("filing", UNLISTED_837_VALUES)
 def test_835_clp06_accepts_a_value_the_837_accepts_and_writes_it_back(filing):
     text = remittance_with(filing)
     assert written_clp06(text) == filing
 
 
 @pytest.mark.parametrize("filing", LISTED_VALUES)
-def test_835_clp06_still_accepts_every_value_it_accepts_today(filing):
-    """Control: passes before and after the change."""
+def test_835_clp06_accepts_every_listed_value(filing):
     assert written_clp06(remittance_with(filing)) == filing
 
 
@@ -108,7 +108,6 @@ def test_835_clp06_accepts_an_unlisted_well_formed_value_like_eb03():
 
 @pytest.mark.parametrize("filing", MALFORMED_VALUES)
 def test_835_clp06_rejects_a_malformed_value(filing):
-    """Control: passes before and after the change."""
     with pytest.raises(ValidationError):
         parse(remittance_with(filing))
 
@@ -121,15 +120,20 @@ def expected_x12(filing: str) -> str:
 
 
 @pytest.mark.parametrize("model", SEGMENT_MODELS)
-@pytest.mark.parametrize("filing", NEW_VALUES)
+def test_clp06_enum_holds_exactly_the_listed_values(model):
+    values = sorted(member.value for member in model.ClaimFilingIndicatorCode)
+    assert values == LISTED_VALUES
+
+
+@pytest.mark.parametrize("model", SEGMENT_MODELS)
+@pytest.mark.parametrize("filing", UNLISTED_837_VALUES)
 def test_clp_segment_accepts_a_value_the_837_accepts(model, filing):
     assert model(**clp_segment_data(filing)).x12() == expected_x12(filing)
 
 
 @pytest.mark.parametrize("model", SEGMENT_MODELS)
 @pytest.mark.parametrize("filing", LISTED_VALUES)
-def test_clp_segment_still_accepts_every_value_it_accepts_today(model, filing):
-    """Control: passes before and after the change."""
+def test_clp_segment_accepts_every_listed_value(model, filing):
     assert model(**clp_segment_data(filing)).x12() == expected_x12(filing)
 
 
@@ -142,6 +146,5 @@ def test_clp_segment_accepts_an_unlisted_well_formed_value_like_eb03(model):
 @pytest.mark.parametrize("model", SEGMENT_MODELS)
 @pytest.mark.parametrize("filing", MALFORMED_VALUES)
 def test_clp_segment_rejects_a_malformed_value(model, filing):
-    """Control: passes before and after the change."""
     with pytest.raises(ValidationError):
         model(**clp_segment_data(filing))

@@ -1,0 +1,4 @@
+{#- The sidebar shows the short name and version; html_title, which is long so
+    search results say what the library does, stays in the page <title>. -#}
+{% extends "!sidebar/brand.html" %}
+{% block brand_content %}<span class="sidebar-brand-text">{{ project }} {{ release }}</span>{% endblock brand_content %}

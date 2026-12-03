@@ -561,7 +561,7 @@ class Loop2110IiiSegment(IiiSegment):
         NURSING_FACILITY = "32"
         CUSTODIAL_CARE_FACILITY = "33"
         HOSPICE = "34"
-        AMBULANCE_LAND = "31"
+        AMBULANCE_LAND = "41"
         AMBULANCE_AIR_OR_WATER = "42"
         INDEPENDENT_CLINIC = "49"
         FEDERALLY_QUALIFIED_HEALTH_CENTER = "50"

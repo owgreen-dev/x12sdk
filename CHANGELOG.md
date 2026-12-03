@@ -6,6 +6,43 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+The changes below were contributed by [jcc004](https://github.com/jcc004).
+
+### Security
+- **The LX assigned number accepts ASCII digits only.** `LX01` used the
+  pattern `\d{1,6}`, which also matches Arabic-Indic and full-width digits, so
+  `LX*١٢٣~` was accepted. It now must be `0` to `9`, as in the checks
+  added in 3.1.0 (#57).
+
+### Changed
+- **270: `III*ZZ*41` is accepted in loops 2110C and 2110D, and
+  `IndustryCode.AMBULANCE_LAND` is now `41`.** The name was set to `31`, which
+  made it a second name for `SKILLED_NURSING_FACILITY`, and the III02 code list
+  had no `41`, so a 270 carrying `41` was rejected. Code that uses
+  `AMBULANCE_LAND` now gets `41`, and a 270 built with it writes `III*ZZ*41`
+  where it wrote `III*ZZ*31`, with no error; use `SKILLED_NURSING_FACILITY` for `31`. The
+  same change is made in the 271 copy of the list, which its loops do not use.
+  A 270 that was rejected is now accepted (#60).
+
+### Fixed
+- **A BPR with payment method `FWT` now requires the same account and bank
+  fields as `ACH` and `BOP`.** The check listed `FTW`, which is not a payment
+  method, so a wire-transfer BPR with those fields missing was accepted. This
+  is stricter: an 835 with `BPR04` = `FWT` and no bank or account fields is
+  now rejected where it was accepted before (#58).
+- **835 CLP06 accepts any one- or two-character value**, in the 5010
+  transaction and the 4010 and 5010 `ClpSegment`. The field was
+  limited to its code list, so a remittance carrying any other code, for
+  example `11`, `BL`, `CI` or `FI` from the 837 SBR09 list, was rejected. The
+  code list (`ClpSegment.ClaimFilingIndicatorCode`) is unchanged, and an
+  unlisted value of one or two characters is kept as a plain string and written
+  back unchanged, as for the 271 EB03. Inputs that were rejected are now
+  accepted; an empty value and one longer than two characters are still
+  rejected. The field's JSON schema is now `anyOf` the enum and a string of one
+  or two characters, where it was a reference to the enum (#59).
+
+## 3.2.0 — 2026-11-30
+
 ### Security
 - **The checks added in 3.1.0 accept ASCII digits only.** Python's `\d` also
   matches Arabic-Indic, full-width and other digits, so the HL number and
@@ -28,15 +65,6 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   ignore, now raises the same error.
 
 ### Fixed
-- **835 CLP06 accepts `11`, `BL`, `CI` and `FI`, and any other one- or
-  two-character value.** The CLP06 code list lacked four codes that the 837
-  SBR09 list has, so a valid remittance carrying one of them was rejected. The
-  four are now members of the enum (`ClpSegment.ClaimFilingIndicatorCode`), and
-  an unlisted value of one or two characters is kept as a plain string and
-  written back unchanged, as for the 271 EB03. Inputs that were rejected are
-  now accepted; an empty value and one longer than two characters are still
-  rejected. The field's JSON schema is now `anyOf` the enum and a string of one
-  or two characters, where it was a reference to the enum.
 - `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
   tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
   a traceback when the parser cannot place a segment (for example an `HL`
@@ -85,6 +113,16 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   amount columns from its claim-level `CAS` segments, and `member_id` reports
   an `NM1*QC` identifier only when its qualifier is the member identifier
   (`MI`).
+
+### Documentation and packaging
+- The documentation site has a `sitemap.xml` and an `llms.txt` (a plain-text
+  map of the docs for AI assistants), and its pages carry descriptive titles
+  and search descriptions, so search engines can find and summarise them.
+- The package is marked Beta rather than Alpha. Its PyPI home page link now
+  goes to the documentation, and its summary leads with what it does: parse,
+  validate and generate HIPAA X12 files.
+- The GitHub Actions used by CI, the docs build and the release are updated to
+  their current major versions (#44).
 
 ## 3.1.0 — 2026-11-28
 

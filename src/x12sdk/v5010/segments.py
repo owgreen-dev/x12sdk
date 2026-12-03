@@ -321,7 +321,7 @@ class BprSegment(X12Segment):
 
         payment_code = values.get("payment_method_code")
 
-        if payment_code not in ("ACH", "BOP", "FTW"):
+        if payment_code not in ("ACH", "BOP", "FWT"):
             return values
 
         for f in (
@@ -527,7 +527,6 @@ class ClpSegment(X12Segment):
         Code values for CLP06
         """
 
-        OTHER_NON_FEDERAL_PROGRAMS = "11"
         PPO = "12"
         POS = "13"
         EPO = "14"
@@ -535,11 +534,8 @@ class ClpSegment(X12Segment):
         HMO_MEDICARE_RISK = "16"
         DENTAL_MAINTENANCE_ORGANIZATION = "17"
         AUTOMOBILE_MEDICAL = "AM"
-        BLUE_CROSS_BLUE_SHIELD = "BL"
         CHAMPUS = "CH"
-        COMMERCIAL_INSURANCE_COMPANY = "CI"
         DISABILITY = "DS"
-        FEDERAL_EMPLOYEES_PROGRAM = "FI"
         HMO = "HM"
         LIABILITY_MEDICAL = "LM"
         MEDICARE_PART_A = "MA"
@@ -2073,7 +2069,7 @@ class LxSegment(X12Segment):
     # LX01 (DE 554) is an N0 element. It is kept as the digit string that
     # appeared in the transaction so that values such as "01" round-trip
     # byte-for-byte; use int() when a number is needed.
-    assigned_number: Annotated[str, StringConstraints(pattern=r"^\d{1,6}$")]
+    assigned_number: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,6}$")]
 
 
 class MeaSegment(X12Segment):
