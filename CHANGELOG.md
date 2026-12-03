@@ -6,6 +6,14 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+The changes below were contributed by [jcc004](https://github.com/jcc004).
+
+### Security
+- **The LX assigned number accepts ASCII digits only.** `LX01` used the
+  pattern `\d{1,6}`, which also matches Arabic-Indic and full-width digits, so
+  `LX*١٢٣~` was accepted. It now must be `0` to `9`, as in the checks
+  added in 3.1.0 (#57).
+
 ### Changed
 - **270: `III*ZZ*41` is accepted in loops 2110C and 2110D, and
   `IndustryCode.AMBULANCE_LAND` is now `41`.** The name was set to `31`, which
@@ -14,15 +22,18 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   `AMBULANCE_LAND` now gets `41`, and a 270 built with it writes `III*ZZ*41`
   where it wrote `III*ZZ*31`, with no error; use `SKILLED_NURSING_FACILITY` for `31`. The
   same change is made in the 271 copy of the list, which its loops do not use.
-  A 270 that was rejected is now accepted.
+  A 270 that was rejected is now accepted (#60).
+
+### Fixed
+- **A BPR with payment method `FWT` now requires the same account and bank
+  fields as `ACH` and `BOP`.** The check listed `FTW`, which is not a payment
+  method, so a wire-transfer BPR with those fields missing was accepted. This
+  is stricter: an 835 with `BPR04` = `FWT` and no bank or account fields is
+  now rejected where it was accepted before (#58).
 
 ## 3.2.0 — 2026-11-30
 
 ### Security
-- **The LX assigned number accepts ASCII digits only.** `LX01` used the
-  pattern `\d{1,6}`, which also matches Arabic-Indic and full-width digits, so
-  `LX*١٢٣~` was accepted. It now must be `0` to `9`, as in the checks
-  added in 3.1.0.
 - **The checks added in 3.1.0 accept ASCII digits only.** Python's `\d` also
   matches Arabic-Indic, full-width and other digits, so the HL number and
   version shown in messages, the ST01 code that picks the parser, and the
@@ -44,11 +55,6 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   ignore, now raises the same error.
 
 ### Fixed
-- **A BPR with payment method `FWT` now requires the same account and bank
-  fields as `ACH` and `BOP`.** The check listed `FTW`, which is not a payment
-  method, so a wire-transfer BPR with those fields missing was accepted. This
-  is stricter: an 835 with `BPR04` = `FWT` and no bank or account fields is
-  now rejected where it was accepted before.
 - `x12sdk.validation.check`, `x12sdk-validate`, the playground and the MCP
   tools `validate_x12`, `parse_x12` and `list_claims` no longer raise or print
   a traceback when the parser cannot place a segment (for example an `HL`
