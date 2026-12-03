@@ -34,7 +34,8 @@ jobs:
     - name: Dependency licenses
       run: |
         pip install pip-licenses
-        pip-licenses --from=mixed --fail-on="GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU Affero General Public License v3 (AGPLv3);GNU Lesser General Public License v3 (LGPLv3);UNKNOWN"
+        # setuptools (not a runtime dependency) shows as UNKNOWN on the 3.10 and 3.11 runners.
+        pip-licenses --from=mixed --ignore-packages setuptools --fail-on="GNU General Public License v2 (GPLv2);GNU General Public License v3 (GPLv3);GNU Affero General Public License v3 (AGPLv3);GNU Lesser General Public License v3 (LGPLv3);UNKNOWN"
     - name: Test
       run: pytest --cov --cov-report=term-missing --cov-fail-under=90
     - name: CLI smoke test
