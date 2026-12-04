@@ -294,13 +294,17 @@ class X12Segment(abc.ABC, BaseModel):
         """
         if not isinstance(value, str) or field_name in self.x12_delimiter_fields:
             return
-        characters = (delimiters.segment_terminator, delimiters.element_separator)
-        if every:
-            characters += (
-                delimiters.component_separator,
-                delimiters.repetition_separator,
+        if (
+            delimiters.segment_terminator in value
+            or delimiters.element_separator in value
+            or (
+                every
+                and (
+                    delimiters.component_separator in value
+                    or delimiters.repetition_separator in value
+                )
             )
-        if any(character in value for character in characters):
+        ):
             raise ValueError(
                 f"{type(self).__name__}.{field_name} contains an X12 delimiter "
                 "character; values must not contain the segment terminator or "

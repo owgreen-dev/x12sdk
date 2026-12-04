@@ -15,6 +15,10 @@ The changes below were contributed by [jcc004](https://github.com/jcc004).
   added in 3.1.0 (#57).
 
 ### Changed
+- **Faster segment serialization.** `X12Segment._refuse_delimiters` now tests
+  delimiter characters directly on the string instead of building a tuple and
+  generator expression per field value, with no change to behaviour or
+  validation rules (#67).
 - **270: `III*ZZ*41` is accepted in loops 2110C and 2110D, and
   `IndustryCode.AMBULANCE_LAND` is now `41`.** The name was set to `31`, which
   made it a second name for `SKILLED_NURSING_FACILITY`, and the III02 code list
