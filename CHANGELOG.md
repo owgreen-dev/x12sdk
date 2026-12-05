@@ -6,7 +6,21 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
-The changes below were contributed by [jcc004](https://github.com/jcc004).
+### Added
+- **The 999 implementation acknowledgment (005010X231A1) parses and writes.**
+  A 999 is a receiver's answer to one functional group: accepted, accepted with
+  errors, partly accepted or rejected, and for each transaction set, where
+  its errors are (the segment and its position, the element and its number,
+  and, when the receiver gives it, the claim). Files that name the original
+  release, 005010X231, are read too, and a written 999 gets GS01 `FA`. The
+  error codes accept unlisted values of one to three characters, so a
+  receiver's local code does not reject the file. Seven segments are new to
+  the library: AK1, AK2, IK3, IK4, IK5, AK9 and CTX, and the TA1
+  interchange acknowledgment segment is modelled for the acknowledgment work
+  that follows. Three synthetic samples join the round-trip sweep.
+
+The security, changed and fixed entries below were contributed by
+[jcc004](https://github.com/jcc004).
 
 ### Security
 - **The LX assigned number accepts ASCII digits only.** `LX01` used the

@@ -77,6 +77,115 @@ class ActSegment(X12Segment):
     benefit_status_code: Optional[str] = Field(None, max_length=1)
 
 
+class Ak1Segment(X12Segment):
+    """
+    Functional Group Response Header (999)
+
+    Names the functional group being acknowledged: its GS01, GS06 and GS08.
+    Example:
+        AK1*HC*3051*005010X222A1~
+    """
+
+    segment_name: X12SegmentName = X12SegmentName.AK1
+    functional_identifier_code: str = Field(min_length=2, max_length=2)
+    group_control_number: Annotated[str, StringConstraints(pattern=r"^[0-9]{1,9}$")]
+    version_identifier_code: Optional[str] = Field(None, min_length=1, max_length=12)
+
+
+class Ak2Segment(X12Segment):
+    """
+    Transaction Set Response Header (999)
+
+    Names the transaction set being acknowledged: its ST01, ST02 and ST03.
+    Example:
+        AK2*837*0001*005010X222A1~
+    """
+
+    segment_name: X12SegmentName = X12SegmentName.AK2
+    transaction_set_identifier_code: str = Field(min_length=3, max_length=3)
+    transaction_set_control_number: str = Field(min_length=4, max_length=9)
+    implementation_convention_reference: Optional[str] = Field(
+        None, min_length=1, max_length=35
+    )
+
+
+class Ak9Segment(X12Segment):
+    """
+    Functional Group Response Trailer (999)
+
+    The verdict on the whole group and the transaction set counts behind it.
+    Example:
+        AK9*P*2*2*1~
+    """
+
+    class AcknowledgmentCode(str, Enum):
+        """
+        Code values for AK901
+        """
+
+        ACCEPTED = "A"
+        ACCEPTED_WITH_ERRORS = "E"
+        REJECTED_MESSAGE_AUTHENTICATION = "M"
+        PARTIALLY_ACCEPTED = "P"
+        REJECTED = "R"
+        REJECTED_ASSURANCE = "W"
+        REJECTED_AFTER_DECRYPTION = "X"
+
+    class GroupErrorCode(str, Enum):
+        """
+        Code values for AK905 to AK909
+        """
+
+        GROUP_NOT_SUPPORTED = "1"
+        GROUP_VERSION_NOT_SUPPORTED = "2"
+        GROUP_TRAILER_MISSING = "3"
+        GROUP_CONTROL_NUMBER_MISMATCH = "4"
+        TRANSACTION_SET_COUNT_MISMATCH = "5"
+        GROUP_CONTROL_NUMBER_INVALID = "6"
+        GROUP_CONTROL_NUMBER_NOT_UNIQUE = "19"
+
+    segment_name: X12SegmentName = X12SegmentName.AK9
+    functional_group_acknowledge_code: AcknowledgmentCode
+    number_of_transaction_sets_included: Annotated[
+        str, StringConstraints(pattern=r"^[0-9]{1,6}$")
+    ]
+    number_of_received_transaction_sets: Annotated[
+        str, StringConstraints(pattern=r"^[0-9]{1,6}$")
+    ]
+    number_of_accepted_transaction_sets: Annotated[
+        str, StringConstraints(pattern=r"^[0-9]{1,6}$")
+    ]
+    # A listed code, or any other one to three characters, so a code a
+    # receiver uses that is not listed here does not reject the 999.
+    functional_group_syntax_error_code_1: Optional[
+        Union[GroupErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    functional_group_syntax_error_code_2: Optional[
+        Union[GroupErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    functional_group_syntax_error_code_3: Optional[
+        Union[GroupErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    functional_group_syntax_error_code_4: Optional[
+        Union[GroupErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    functional_group_syntax_error_code_5: Optional[
+        Union[GroupErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+
+    @model_validator(mode="after")
+    def validate_counts(self):
+        """No more sets can be accepted than were received."""
+        if int(self.number_of_accepted_transaction_sets) > int(
+            self.number_of_received_transaction_sets
+        ):
+            raise ValueError(
+                "AK904 (accepted transaction sets) is greater than AK903 "
+                "(received transaction sets)"
+            )
+        return self
+
+
 class AmtSegment(X12Segment):
     """
     Monetary Amount Information.
@@ -767,6 +876,36 @@ class CtpSegment(X12Segment):
     unit_price: Optional[Decimal] = None
     quantity: Decimal
     composite_unit_of_measure: str = Field(json_schema_extra={"is_component": True})
+
+
+class CtxSegment(X12Segment):
+    """
+    Context (999)
+
+    Either the situational rule behind an error (CTX01-1 is
+    ``SITUATIONAL TRIGGER``, and CTX02 to CTX06 locate the segment that
+    triggered it), or the business unit the error is in (CTX01 is a name and
+    value, such as ``CLM01`` and the claim's patient control number).
+    Example:
+        CTX*CLM01:PCN-0002~
+    """
+
+    segment_name: X12SegmentName = X12SegmentName.CTX
+    context_identification: List[str] = Field(
+        min_length=1, max_length=2, json_schema_extra={"is_component": True}
+    )
+    segment_id_code: Optional[str] = Field(None, min_length=2, max_length=3)
+    segment_position_in_transaction_set: Optional[
+        Annotated[str, StringConstraints(pattern=r"^[0-9]{1,10}$")]
+    ] = None
+    # Real loop identifiers such as 2010BA are six characters.
+    loop_identifier_code: Optional[str] = Field(None, min_length=1, max_length=6)
+    position_in_segment: Optional[List[str]] = Field(
+        None, min_length=1, max_length=3, json_schema_extra={"is_component": True}
+    )
+    reference_in_segment: Optional[List[str]] = Field(
+        None, min_length=1, max_length=2, json_schema_extra={"is_component": True}
+    )
 
 
 class CurSegment(X12Segment):
@@ -1825,6 +1964,152 @@ class IiiSegment(X12Segment):
                 "Nature of injury requires a category and value/description"
             )
         return self
+
+
+class Ik3Segment(X12Segment):
+    """
+    Implementation Data Segment Note (999)
+
+    A segment in error: its ID, its position in the transaction set counting
+    ST as 1, and the loop it is in.
+    Example:
+        IK3*CLM*22*2300*8~
+    """
+
+    class SegmentErrorCode(str, Enum):
+        """
+        Code values for IK304
+        """
+
+        UNRECOGNIZED_SEGMENT = "1"
+        UNEXPECTED_SEGMENT = "2"
+        REQUIRED_SEGMENT_MISSING = "3"
+        LOOP_OCCURS_OVER_MAXIMUM = "4"
+        SEGMENT_EXCEEDS_MAXIMUM_USE = "5"
+        SEGMENT_NOT_IN_TRANSACTION_SET = "6"
+        SEGMENT_NOT_IN_PROPER_SEQUENCE = "7"
+        SEGMENT_HAS_ELEMENT_ERRORS = "8"
+        NOT_USED_SEGMENT_PRESENT = "I4"
+        SITUATIONAL_SEGMENT_MISSING = "I6"
+        LOOP_OCCURS_UNDER_MINIMUM = "I7"
+        SEGMENT_BELOW_MINIMUM_USE = "I8"
+        SITUATIONAL_SEGMENT_PRESENT = "I9"
+
+    segment_name: X12SegmentName = X12SegmentName.IK3
+    segment_id_code: str = Field(min_length=2, max_length=3)
+    segment_position_in_transaction_set: Annotated[
+        str, StringConstraints(pattern=r"^[0-9]{1,10}$")
+    ]
+    # Real loop identifiers such as 2010BA are six characters.
+    loop_identifier_code: Optional[str] = Field(None, min_length=1, max_length=6)
+    implementation_segment_syntax_error_code: Optional[
+        Union[SegmentErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+
+
+class Ik4Segment(X12Segment):
+    """
+    Implementation Data Element Note (999)
+
+    An element in error inside the IK3 segment: its position (and component
+    and repetition, when it has them), its data element number, and why.
+    Example:
+        IK4*2*782*1~
+    """
+
+    class ElementErrorCode(str, Enum):
+        """
+        Code values for IK403
+        """
+
+        REQUIRED_ELEMENT_MISSING = "1"
+        CONDITIONAL_ELEMENT_MISSING = "2"
+        TOO_MANY_ELEMENTS = "3"
+        ELEMENT_TOO_SHORT = "4"
+        ELEMENT_TOO_LONG = "5"
+        INVALID_CHARACTER = "6"
+        INVALID_CODE_VALUE = "7"
+        INVALID_DATE = "8"
+        INVALID_TIME = "9"
+        EXCLUSION_CONDITION_VIOLATED = "10"
+        TOO_MANY_REPETITIONS = "12"
+        TOO_MANY_COMPONENTS = "13"
+        CODE_NOT_USED_IN_IMPLEMENTATION = "I6"
+        SITUATIONAL_ELEMENT_MISSING = "I9"
+        NOT_USED_ELEMENT_PRESENT = "I10"
+        TOO_FEW_REPETITIONS = "I11"
+        PATTERN_MATCH_FAILURE = "I12"
+        SITUATIONAL_ELEMENT_PRESENT = "I13"
+
+    segment_name: X12SegmentName = X12SegmentName.IK4
+    position_in_segment: List[str] = Field(
+        min_length=1, max_length=3, json_schema_extra={"is_component": True}
+    )
+    data_element_reference_number: Optional[
+        Annotated[str, StringConstraints(pattern=r"^[0-9]{1,4}$")]
+    ] = None
+    implementation_data_element_syntax_error_code: Union[
+        ElementErrorCode, Annotated[str, Field(min_length=1, max_length=3)]
+    ] = Field(union_mode="left_to_right")
+    copy_of_bad_data_element: Optional[str] = Field(None, min_length=1, max_length=99)
+
+
+class Ik5Segment(X12Segment):
+    """
+    Implementation Transaction Set Response Trailer (999)
+
+    The verdict on one transaction set, with up to five reasons.
+    Example:
+        IK5*R*5~
+    """
+
+    class AcknowledgmentCode(str, Enum):
+        """
+        Code values for IK501
+        """
+
+        ACCEPTED = "A"
+        ACCEPTED_WITH_ERRORS = "E"
+        REJECTED_MESSAGE_AUTHENTICATION = "M"
+        REJECTED = "R"
+        REJECTED_ASSURANCE = "W"
+        REJECTED_AFTER_DECRYPTION = "X"
+
+    class SyntaxErrorCode(str, Enum):
+        """
+        Code values for IK502 to IK506
+        """
+
+        TRANSACTION_SET_NOT_SUPPORTED = "1"
+        TRAILER_MISSING = "2"
+        CONTROL_NUMBER_MISMATCH = "3"
+        SEGMENT_COUNT_MISMATCH = "4"
+        SEGMENTS_IN_ERROR = "5"
+        TRANSACTION_SET_IDENTIFIER_INVALID = "6"
+        CONTROL_NUMBER_INVALID = "7"
+        OUTSIDE_FUNCTIONAL_GROUP = "18"
+        IMPLEMENTATION_REFERENCE_INVALID = "19"
+        CONTROL_NUMBER_NOT_UNIQUE = "23"
+        IMPLEMENTATION_SEGMENTS_IN_ERROR = "I5"
+        IMPLEMENTATION_NOT_SUPPORTED = "I6"
+
+    segment_name: X12SegmentName = X12SegmentName.IK5
+    transaction_set_acknowledgment_code: AcknowledgmentCode
+    implementation_transaction_set_syntax_error_code_1: Optional[
+        Union[SyntaxErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    implementation_transaction_set_syntax_error_code_2: Optional[
+        Union[SyntaxErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    implementation_transaction_set_syntax_error_code_3: Optional[
+        Union[SyntaxErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    implementation_transaction_set_syntax_error_code_4: Optional[
+        Union[SyntaxErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
+    implementation_transaction_set_syntax_error_code_5: Optional[
+        Union[SyntaxErrorCode, Annotated[str, Field(min_length=1, max_length=3)]]
+    ] = Field(None, union_mode="left_to_right")
 
 
 class InsSegment(X12Segment):
@@ -3195,6 +3480,35 @@ class Sv3Segment(X12Segment):
     composite_diagnosis_code_pointer: Optional[List[str]] = Field(
         None, json_schema_extra={"is_component": True}
     )
+
+
+class Ta1Segment(X12Segment):
+    """
+    Interchange Acknowledgment
+
+    Answers an interchange envelope (ISA to IEA): its control number, date
+    and time from ISA13, ISA09 and ISA10, whether the envelope was accepted,
+    and a note code (000 when there is nothing to report).
+    Example:
+        TA1*000000731*261204*2210*R*006~
+    """
+
+    class AcknowledgmentCode(str, Enum):
+        """
+        Code values for TA104
+        """
+
+        ACCEPTED = "A"
+        ACCEPTED_WITH_ERRORS = "E"
+        REJECTED = "R"
+
+    segment_name: X12SegmentName = X12SegmentName.TA1
+    interchange_control_number: Annotated[str, StringConstraints(pattern=r"^[0-9]{9}$")]
+    # Kept as written (YYMMDD and HHMM) so the segment round-trips unchanged.
+    interchange_date: Annotated[str, StringConstraints(pattern=r"^[0-9]{6}$")]
+    interchange_time: Annotated[str, StringConstraints(pattern=r"^[0-9]{4}$")]
+    interchange_acknowledgment_code: AcknowledgmentCode
+    interchange_note_code: Annotated[str, StringConstraints(pattern=r"^[0-9]{3}$")]
 
 
 class TooSegment(X12Segment):

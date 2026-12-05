@@ -48,6 +48,7 @@ is on Hugging Face.
 | 834 | 005010X220A1 | Benefit enrollment and maintenance | `generate_834` | |
 | 270 / 271 | 005010X279A1 | Eligibility inquiry / response | `generate_270` / `generate_271` | `members()` |
 | 276 / 277 | 005010X212 | Claim status inquiry / response | `generate_276` / `generate_277` | `claims()` |
+| 999 | 005010X231A1 | Implementation acknowledgment | | |
 
 Every transaction parses into a validated Pydantic v2 model and serializes
 back to X12; the test suite asserts the round trip reproduces each sample
