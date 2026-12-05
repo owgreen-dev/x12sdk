@@ -34,6 +34,7 @@ FUNCTIONAL_IDENTIFIER_CODES: Dict[str, str] = {
     "834": "BE",
     "835": "HP",
     "837": "HC",
+    "999": "FA",
 }
 
 

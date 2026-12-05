@@ -74,7 +74,18 @@ def _string(field: FieldInfo, name: str) -> str:
         value = "A"
 
     if pattern:
-        for candidate in (value, "1", "12", "123", "A", "AB", "20260101", "1200"):
+        for candidate in (
+            value,
+            "1",
+            "12",
+            "123",
+            "A",
+            "AB",
+            "20260101",
+            "1200",
+            "260101",
+            "000000001",
+        ):
             if re.fullmatch(pattern, candidate):
                 value = candidate
                 break
