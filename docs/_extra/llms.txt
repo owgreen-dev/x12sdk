@@ -11,6 +11,7 @@ Install with `pip install x12sdk`. Command line tools: `x12sdk-table`, `x12sdk-v
 - [Checking files](https://owgreen-dev.github.io/x12sdk/guide/validation.html): validate a file and see where it breaks
 - [Generating synthetic files](https://owgreen-dev.github.io/x12sdk/guide/generating.html): seeded synthetic 837, 835, 834, 270/271 and 276/277 files
 - [Pairs and matching](https://owgreen-dev.github.io/x12sdk/guide/matching.html): match claims to the remittances that paid them
+- [Acknowledgments (999 and TA1)](https://owgreen-dev.github.io/x12sdk/guide/acknowledgments.html): build the 999 and TA1 for a received file, with each error placed on its segment and element
 - [Denial analytics](https://owgreen-dev.github.io/x12sdk/guide/denials.html): adjustments and denial reasons across remittances
 - [Command line](https://owgreen-dev.github.io/x12sdk/guide/cli.html)
 - [MCP server for AI assistants](https://owgreen-dev.github.io/x12sdk/guide/mcp.html)

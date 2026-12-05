@@ -25,6 +25,13 @@ best explored from a parsed file, or with `x12sdk -m -p file`.
    :members: match_claims, match_rows, Match, MATCH_COLUMNS, OUTCOMES
 ```
 
+## Acknowledgments
+
+```{eval-rst}
+.. automodule:: x12sdk.acknowledge
+   :members: acknowledge_999, acknowledge_ta1
+```
+
 ## Reading and writing
 
 ```{eval-rst}

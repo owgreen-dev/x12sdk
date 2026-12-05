@@ -363,6 +363,25 @@ with X12ModelReader("in.835") as reader, X12ModelWriter(
 The destination can be a path, an open text stream, or nothing at all, in
 which case the result is on `writer.interchange` after the block.
 
+## Acknowledgments (999 and TA1)
+
+For any file it can read, x12sdk builds the acknowledgments a receiver would
+send back: the TA1 for the envelope, and a 999 for each functional group,
+with each error placed on its segment (and its position and loop) and
+element.
+
+```python
+from x12sdk.acknowledge import acknowledge_999, acknowledge_ta1
+
+ack = acknowledge_999("claims.837", allow_paths=True)
+ta1 = acknowledge_ta1("claims.837", allow_paths=True)
+```
+
+Each transaction set is checked on its own, so one bad set does not hide the
+others, and inside an 837 an error names its claim by CLM01. A rejected value
+is never copied into the reply. See the
+[acknowledgments guide](https://owgreen-dev.github.io/x12sdk/guide/acknowledgments.html).
+
 ## Generating synthetic files
 
 Real claims and remittances contain PHI, and there is no public X12 corpus to
