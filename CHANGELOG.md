@@ -18,6 +18,19 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   the library: AK1, AK2, IK3, IK4, IK5, AK9 and CTX, and the TA1
   interchange acknowledgment segment is modelled for the acknowledgment work
   that follows. Three synthetic samples join the round-trip sweep.
+- **`x12sdk.acknowledge`: the 999 and TA1 for a received interchange.**
+  `acknowledge_999` checks each transaction set on its own and answers every
+  functional group: IK5 `A` or `R` per set, AK9 `A`, `P` or `R` per group.
+  An error the validator can place becomes an IK3 (the segment, its position
+  counting ST as 1, and its loop) with an IK4 (the element and why); a
+  required segment that is absent, an unknown segment, or a segment with too
+  many elements is reported the same way. Inside an 837, a CTX names the claim
+  by CLM01. Set and group envelope problems (SE count and control number, a
+  missing SE or GE, an unsupported set or version, duplicate ST02) get their
+  own IK5 and AK905 codes. `acknowledge_ta1` answers the envelope with note
+  `000` or the first problem found (001, 014 to 024). A rejected value is never
+  copied into the reply, including a CLM01 that is itself in error. New guide:
+  Acknowledgments (999 and TA1).
 
 The security, changed and fixed entries below were contributed by
 [jcc004](https://github.com/jcc004).

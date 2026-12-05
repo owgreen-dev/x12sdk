@@ -69,6 +69,7 @@ guide/tables
 guide/validation
 guide/generating
 guide/matching
+guide/acknowledgments
 guide/reading
 guide/denials
 guide/mcp
