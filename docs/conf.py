@@ -42,8 +42,22 @@ def _skip_module_docstrings(app, what, name, obj, options, lines):
         lines.clear()
 
 
+def _home_page_at_the_site_root(app, pagename, templatename, context, doctree):
+    """
+    Names the home page by the site root, not index.html, in its canonical
+    link and in the sitemap, so search engines see one URL for it.
+    """
+    if pagename != root_doc:
+        return
+    context["pageurl"] = html_baseurl
+    links = getattr(app, "sitemap_links", None)
+    if links is not None:
+        links.put(("", None))
+
+
 def setup(app):
     app.connect("autodoc-process-docstring", _skip_module_docstrings)
+    app.connect("html-page-context", _home_page_at_the_site_root)
 
 
 html_theme = "furo"
@@ -53,6 +67,15 @@ html_title = "x12sdk: Python HIPAA X12 835/837 parser and generator"
 html_baseurl = "https://owgreen-dev.github.io/x12sdk/"
 # sitemap.xml for search engines, at the site root with no version in the URLs.
 sitemap_url_scheme = "{link}"
+# The home page is added as the site root (see setup). Search, the indexes and
+# the highlighted source pages are left out: nothing there to land on.
+sitemap_excludes = [
+    "index.html",
+    "search.html",
+    "genindex.html",
+    "py-modindex.html",
+    "_modules/*",
+]
 # llms.txt, a plain-text map of the docs for AI assistants, is copied to the
 # site root as it is.
 html_extra_path = ["_extra"]
