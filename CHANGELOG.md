@@ -31,6 +31,17 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   `000` or the first problem found (001, 014 to 024). A rejected value is never
   copied into the reply, including a CLM01 that is itself in error. New guide:
   Acknowledgments (999 and TA1).
+- **The 277CA claim acknowledgment (005010X214) parses and writes.** A
+  277CA is a payer's or clearinghouse's answer to the claims in a claim
+  transaction, sent after the 999: whether the batch passed, and for each
+  claim, whether it was accepted into adjudication or rejected, with the
+  charges and, for a rejected line, the line it was about. The model checks
+  the hierarchy (a rejected batch has no provider or claim levels, and HL04
+  matches what follows), that STC03 is accepted (`WQ`) or rejected (`U`), and
+  that the receipt and process dates and each count and amount appear once.
+  Status codes are kept as written. It is its own package next to the 277
+  claim status response (005010X212); the ST03 value picks the model. Three
+  synthetic samples join the round-trip sweep.
 
 The security, changed and fixed entries below were contributed by
 [jcc004](https://github.com/jcc004).

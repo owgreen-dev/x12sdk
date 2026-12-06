@@ -20,6 +20,8 @@ X12_IMPLEMENTATION_VERSIONS = {
     "005010X220A1": "005010X220A1",
     # claims status
     "005010X212": "005010X212",
+    # claim acknowledgment (277CA)
+    "005010X214": "005010X214",
     # implementation acknowledgment
     "005010X231": "005010X231A1",
     "005010X231A1": "005010X231A1",
