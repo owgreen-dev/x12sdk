@@ -127,20 +127,33 @@ def parse_interchange_date(date_string: str) -> datetime.date:
 
 
 def parse_x12_date(date_string: str) -> Union[datetime.date, datetime.datetime, None]:
-    """Parses a datetime.date or datetime.datetime from date fields in X12 transaction segments"""
-    parsed_date = None
+    """
+    Parses a datetime.date (CCYYMMDD) or datetime.datetime (CCYYMMDDHHMM) from
+    a date field in an X12 transaction segment.
 
-    if not date_string:
-        return parsed_date
-
-    if len(date_string) == 8:
-        # date
-        parsed_date = datetime.datetime.strptime(date_string, "%Y%m%d").date()
-    elif len(date_string) == 12:
-        # date and time
-        parsed_date = datetime.datetime.strptime(date_string, "%Y%m%d%H%M")
-
-    return parsed_date
+    An empty value is None, and a date or datetime is returned as it is. Any
+    other value must be eight or twelve ASCII digits naming a real date.
+    Otherwise a ValueError is raised, so a bad date is never read as empty.
+    The message does not quote the value, which may be PHI (a birth date).
+    """
+    if date_string is None or date_string == "":
+        return None
+    if isinstance(date_string, datetime.date):
+        return date_string
+    if isinstance(date_string, str) and re.fullmatch(r"[0-9]{8}", date_string):
+        fmt = "%Y%m%d"
+    elif isinstance(date_string, str) and re.fullmatch(r"[0-9]{12}", date_string):
+        fmt = "%Y%m%d%H%M"
+    else:
+        raise ValueError(
+            "invalid date: expected CCYYMMDD or CCYYMMDDHHMM in ASCII digits"
+        )
+    try:
+        parsed = datetime.datetime.strptime(date_string, fmt)
+    except ValueError:
+        # strptime's own message quotes the value
+        raise ValueError("invalid date: not a calendar date or time") from None
+    return parsed.date() if fmt == "%Y%m%d" else parsed
 
 
 def count_segments(values: Dict) -> int:
@@ -200,3 +213,27 @@ def parse_x12_major_version(x12_implementation_version) -> str:
         return ""
 
     return x12_implementation_version[2:6]
+
+
+def shown_number(value) -> str:
+    """
+    A number from the file for an error message (an HL number, say): quoted
+    only when it is a plain number of at most twelve digits, so a message
+    never carries other file content, which may be PHI.
+    """
+    text = value if isinstance(value, str) else ""
+    if re.fullmatch(r"[0-9]{1,12}", text):
+        return repr(text)
+    return "(not a plain number)" if value else "(empty)"
+
+
+def shown_code(value) -> str:
+    """
+    A code from the file for an error message (a qualifier, an entity
+    identifier): quoted only when it looks like an X12 code, one to three
+    upper-case letters or digits. Anything else is not repeated.
+    """
+    text = value if isinstance(value, str) else getattr(value, "value", "")
+    if isinstance(text, str) and re.fullmatch(r"[A-Z0-9]{1,3}", text):
+        return repr(text)
+    return "(not a code)" if value else "(empty)"

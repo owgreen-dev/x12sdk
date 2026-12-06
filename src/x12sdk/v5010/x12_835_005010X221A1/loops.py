@@ -187,7 +187,7 @@ class Loop2100(X12SegmentGroup):
 
         if charge_amount - payment_amount != adjustment_amount:
             raise ValueError(
-                f"Unable to balance charge amount {charge_amount} paid amount {payment_amount} against adjustments {adjustment_amount}"
+                "Unable to balance the claim: the charge amount minus the paid amount does not equal the adjustments"
             )
 
         return self

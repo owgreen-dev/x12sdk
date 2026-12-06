@@ -10,6 +10,7 @@ from pydantic import model_validator
 
 from x12sdk.access import EligibilityAccess
 from x12sdk.models import X12SegmentGroup
+from x12sdk.support import shown_code, shown_number
 from x12sdk.validators import validate_segment_count
 
 from .loops import Footer, Header, Loop2000A
@@ -62,7 +63,7 @@ class EligibilityInquiry(EligibilityAccess, X12SegmentGroup):
 
                     if child_code == "1" and not subscriber.loop_2000d:
                         raise ValueError(
-                            f"Invalid subscriber hierarchy code {child_code} no dependent record is present"
+                            f"Invalid subscriber hierarchy code {shown_code(child_code)} no dependent record is present"
                         )
         return self
 
@@ -89,6 +90,13 @@ class EligibilityInquiry(EligibilityAccess, X12SegmentGroup):
             """returns tuple of (id, parent_id)"""
             id = hl_segment.hierarchical_id_number
             parent_id = hl_segment.hierarchical_parent_id_number
+            # int() would quote a non-numeric value in its message
+            for value in (id, parent_id):
+                if value and not (value.isascii() and value.isdigit()):
+                    raise ValueError(
+                        "HL01 and HL02 must be plain numbers in an eligibility "
+                        "transaction"
+                    )
             return int(id) if id else 0, int(parent_id) if parent_id else 0
 
         for info_source in values.get("loop_2000a", []):
@@ -100,7 +108,7 @@ class EligibilityInquiry(EligibilityAccess, X12SegmentGroup):
 
                 if receiver_parent_id != source_id:
                     raise ValueError(
-                        f"receiver parent id {receiver_parent_id} != source id {source_id}"
+                        f"receiver parent id {shown_number(receiver_parent_id)} != source id {shown_number(source_id)}"
                     )
 
                 for subscriber in info_receiver.loop_2000c:
@@ -108,7 +116,7 @@ class EligibilityInquiry(EligibilityAccess, X12SegmentGroup):
 
                     if subscriber_parent_id != receiver_id:
                         raise ValueError(
-                            f"subscriber parent id {subscriber_parent_id} != receiver id {receiver_id}"
+                            f"subscriber parent id {shown_number(subscriber_parent_id)} != receiver id {shown_number(receiver_id)}"
                         )
 
                     if not subscriber.loop_2000d:
@@ -121,7 +129,7 @@ class EligibilityInquiry(EligibilityAccess, X12SegmentGroup):
 
                         if dependent_parent_id != subscriber_id:
                             raise ValueError(
-                                f"dependent parent id {dependent_parent_id} != subscriber id {subscriber_id}"
+                                f"dependent parent id {shown_number(dependent_parent_id)} != subscriber id {shown_number(subscriber_id)}"
                             )
 
         return self

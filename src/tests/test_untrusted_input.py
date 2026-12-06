@@ -15,7 +15,7 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from x12sdk.generate import generate_835, generate_837p
+from x12sdk.generate import generate_270, generate_277, generate_835, generate_837p
 from x12sdk.io import X12ModelReader
 from x12sdk.matching import match_rows
 from x12sdk.models import X12Delimiters
@@ -254,3 +254,48 @@ def test_a_version_in_other_digits_is_not_quoted():
     with pytest.raises(KeyError) as raised:
         get_latest_implementation_version("00٥٠١٠")
     assert "٥" not in str(raised.value)
+
+
+# --- one element at a time ------------------------------------------------
+
+# An eight-digit marker reaches the date checks (an impossible date), which a
+# longer marker never does; the word marker reaches everything else.
+ELEMENT_MARKERS = ["19841399", "ZZMARKERZZ"]
+
+
+@pytest.mark.parametrize("marker", ELEMENT_MARKERS)
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: generate_837p(seed=5, claims=1),
+        lambda: generate_835(seed=5, claims=1),
+        lambda: generate_270(seed=5, members=1),
+        lambda: generate_277(seed=5, patients=1),
+    ],
+    ids=["837p", "835", "270", "277"],
+)
+def test_no_single_element_is_quoted_in_problems(make, marker):
+    """Each element of each transaction segment replaced alone, never quoted back."""
+    segments = [s for s in make().split("~\n") if s]
+    start = next(i for i, s in enumerate(segments) if s.startswith("ST*"))
+    end = next(i for i, s in enumerate(segments) if s.startswith("SE*"))
+    for index in range(start, end + 1):
+        elements = segments[index].split("*")
+        for position in range(1, len(elements)):
+            changed = list(elements)
+            changed[position] = marker
+            x12 = "~\n".join(
+                segments[:index] + ["*".join(changed)] + segments[index + 1 :]
+            )
+            try:
+                result = check(x12 + "~\n", allow_paths=False)
+            except Exception as error:  # pragma: no cover - reported below
+                pytest.fail(f"{type(error).__name__} escaped check()")
+            # HL numbers and SE01 are counters, shown when they are plain
+            # numbers so a message can say which level or count is wrong.
+            structural = segments[index].startswith(("HL*", "SE*")) and position <= 2
+            for problem in result.problems:
+                if structural and marker.isdigit():
+                    continue
+                assert marker not in problem.message, (segments[index][:3], position)
+                assert marker not in problem.location

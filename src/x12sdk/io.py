@@ -20,7 +20,12 @@ from typing import Dict, Iterable, Iterator, List, Optional, TextIO, Tuple, Unio
 
 from .config import IsaDelimiters, TransactionSetVersionIds, get_config
 from .models import X12Delimiters, X12SegmentGroup, X12SegmentName
-from .parsing import X12ParseException, X12Parser, create_parser
+from .parsing import (
+    X12ParseException,
+    X12Parser,
+    X12UnsupportedException,
+    create_parser,
+)
 from .support import is_x12_data, is_x12_file
 
 logger = logging.getLogger(__name__)
@@ -80,6 +85,11 @@ class X12SegmentReader:
         self._x12_stream.seek(0)
 
         isa_segment: str = self._x12_stream.read(IsaDelimiters.SEGMENT_LENGTH)
+        if len(isa_segment) < IsaDelimiters.SEGMENT_LENGTH:
+            raise ValueError(
+                "the ISA segment is incomplete: it is fixed-width, "
+                f"{IsaDelimiters.SEGMENT_LENGTH} characters with its terminator"
+            )
 
         return {
             "element_separator": isa_segment[IsaDelimiters.ELEMENT_SEPARATOR],
@@ -153,8 +163,13 @@ class X12SegmentReader:
                     break
                 buffer += next_character
 
-            # buffer cleanup
-            buffer = buffer.replace("\n", "").rstrip(self.delimiters.segment_terminator)
+            # Line breaks between segments are layout, not data: CRLF and LF
+            # are both removed, except a character that is itself the segment
+            # terminator (some senders end segments with a newline).
+            for line_break in ("\r", "\n"):
+                if line_break != self.delimiters.segment_terminator:
+                    buffer = buffer.replace(line_break, "")
+            buffer = buffer.rstrip(self.delimiters.segment_terminator)
 
             for segment in buffer.split(self.delimiters.segment_terminator):
                 segment_fields = segment.split(self.delimiters.element_separator)
@@ -369,30 +384,38 @@ class X12ModelReader:
             envelope.see(segment_name, segment_fields)
 
             if self._is_group_header(segment_name):
-                version: str = segment_fields[
-                    TransactionSetVersionIds.IMPLEMENTATION_VERSION
-                ]
+                version = _field(
+                    segment_fields, TransactionSetVersionIds.IMPLEMENTATION_VERSION
+                )
 
             if self._is_control_segment(segment_name):
                 continue
 
-            if self._is_transaction_header(segment_name):
-                transaction_code: str = segment_fields[
-                    TransactionSetVersionIds.TRANSACTION_SET_CODE
-                ]
+            try:
+                if self._is_transaction_header(segment_name):
+                    transaction_code = _field(
+                        segment_fields, TransactionSetVersionIds.TRANSACTION_SET_CODE
+                    )
+                    if not version:
+                        version = _field(
+                            segment_fields,
+                            TransactionSetVersionIds.FALLBACK_IMPLEMENTATION_VERSION,
+                        )
+                    parser = create_parser(
+                        transaction_code, version, self._x12_segment_reader.delimiters
+                    )
 
-                if version is None:
-                    version: str = segment_fields[
-                        TransactionSetVersionIds.FALLBACK_IMPLEMENTATION_VERSION
-                    ]
-
-                parser: X12Parser = create_parser(
-                    transaction_code, version, self._x12_segment_reader.delimiters
+                model: X12SegmentGroup = parser.parse(
+                    segment_name, segment_fields, self.output_delimiters
                 )
-
-            model: X12SegmentGroup = parser.parse(
-                segment_name, segment_fields, self.output_delimiters
-            )
+            except X12ParseException:
+                raise
+            except KeyError as error:
+                # An unsupported set, version or segment. The messages these
+                # raise name no file content (see create_parser and
+                # _lookup_segment_model), so they are kept.
+                detail = error.args[0] if error.args else "unsupported input"
+                raise X12UnsupportedException(str(detail)) from error
             if model:
                 envelope.closed_set()
                 yield model
@@ -451,9 +474,7 @@ def _interchange_id(value: str, field: str) -> str:
     """
     stripped = value.strip()
     if not 2 <= len(stripped) <= 15:
-        raise ValueError(
-            f"{field} must be 2 to 15 characters, got {len(stripped)}: {value!r}"
-        )
+        raise ValueError(f"{field} must be 2 to 15 characters, got {len(stripped)}")
     return stripped.ljust(15)
 
 

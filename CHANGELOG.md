@@ -61,6 +61,35 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   `acknowledge_999` reports each segment a set would lose as an IK3 with
   code 2, and no longer accepts such a set.
 
+### Security
+- **Error messages no longer quote values from the file.** A bad date
+  (`Invalid date value 19841399`), the HL numbers of a broken hierarchy, the
+  amounts of a claim that does not balance, and codes the parser could not
+  place were written into messages that reach `check()` and logs. Dates and
+  amounts are now never quoted. HL numbers are shown only when they are
+  plain numbers, and codes only when they look like X12 codes (one to three
+  letters or digits). The untrusted-input test now replaces each element
+  alone, with an eight-digit marker that reaches the date checks.
+- **Bad dates are errors, not empty values.** A date of the wrong length
+  (`DTP*472*D8*2026`) was read as `None`, so a required service date could
+  disappear without an error. A date must now be eight (or twelve) ASCII
+  digits naming a real date. A date range (RD8) must be exactly two dates
+  with the start on or before the end. Until now any text containing a dash
+  was accepted.
+
+### Fixed
+- **Files with CRLF line endings are read.** A carriage return was left in
+  front of every segment name, so every reader failed with
+  `UnboundLocalError`. Line breaks between segments are now ignored, and a
+  newline used as the segment terminator still ends segments. Before, such a
+  file read as no transactions at all.
+- **Readers raise documented errors.** An ISA shorter than 106 characters is
+  a `ValueError` that says so (it was an `IndexError`). An unsupported
+  transaction set, version or segment is an `X12UnsupportedException`, a
+  subclass of both `X12ParseException` and `KeyError`, so existing
+  `except KeyError` code still catches it. `check()` reports these in plain
+  words instead of calling them a malformed envelope.
+
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).
 

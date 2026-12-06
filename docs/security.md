@@ -44,7 +44,7 @@ why, rather than sending a traceback.
 | Risk | Protection |
 |---|---|
 | Reading files named in the input | `allow_paths=False`, above. With paths allowed, only regular files are opened, never a named pipe or device, which could block forever. |
-| PHI in error messages and logs | Validation errors never quote the rejected value. `X12ParseException` names the segment, loop and HL but not the file's content. A segment the parser does not know is logged by name only when the name looks like a segment identifier. |
+| PHI in error messages and logs | Validation errors never quote the rejected value: not a date, an amount or free text. A code is shown only when it looks like an X12 code, and an HL number only when it is a plain number. `X12ParseException` names the segment, loop and HL but not the file's content. A segment the parser does not know is logged by name only when the name looks like a segment identifier. |
 | Injection when writing X12 | Writing refuses any value that contains the segment terminator or element separator, which would otherwise end the element early and let the rest be read as new elements or segments. Composite and repeating elements also refuse the component and repetition separators. The error names the field, not the value. |
 | Data lost without a word | A transaction set whose loops cannot hold every segment it was given is refused, so a missing HL segment cannot move one patient's claims under another, and a repeated name segment cannot replace the first. The reader also refuses a set with no SE, a segment outside any set, and GE/IEA counts or control numbers that do not match. The 999 builder names each segment the model would lose (IK3 code 2). Tested in `src/tests/test_lost_segments.py`. |
 | Formulas in CSV output | `write_csv`, `x12sdk-table` and the playground prefix text that a spreadsheet would run as a formula. See [Tables](guide/tables.md). |
@@ -53,9 +53,12 @@ why, rather than sending a traceback.
 | Choosing what is imported | The transaction set code (ST01) and version (GS08/ST03) pick the parser module. Both are checked against the sets the library supports before anything is imported. |
 | Oversized generator calls from an AI assistant | The MCP server's generators make at most 10,000 claims, members or patients per call. |
 
-The test suite checks each of these in `src/tests/test_untrusted_input.py`,
-including a run that replaces every element of every segment with a marker
-and asserts the marker never appears in an error.
+The test suite checks each of these in `src/tests/test_untrusted_input.py`.
+It includes runs that replace every element of every segment with a marker,
+all at once and one element at a time, and assert that the marker never
+appears in an error. One of the markers is eight digits long, so it reaches
+the date checks. HL numbers and SE01 are counters: they are shown when they
+are plain numbers.
 
 ## Reporting a vulnerability
 

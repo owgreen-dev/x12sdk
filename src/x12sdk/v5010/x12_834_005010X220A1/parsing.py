@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Dict
 
 from x12sdk.parsing import X12ParserContext, match
+from x12sdk.support import shown_code
 
 # ids for Loop2100G
 responsible_person_loop_ids = [
@@ -297,7 +298,9 @@ def set_member_2100d_to_2100g_loop(
     elif _is_responsible_person(entity_identifier):
         loop_name = TransactionLoops.MEMBER_RESPONSIBLE_PERSON
     else:
-        raise ValueError(f"Unable to parse entity identifier {entity_identifier}")
+        raise ValueError(
+            f"Unable to parse entity identifier {shown_code(entity_identifier)}"
+        )
 
     if loop_name in (
         TransactionLoops.MEMBER_EMPLOYER,

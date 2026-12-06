@@ -13,6 +13,7 @@ from enum import Enum
 from typing import Dict
 
 from x12sdk.parsing import X12ParserContext, match
+from x12sdk.support import shown_code
 
 
 class TransactionLoops(str, Enum):
@@ -466,7 +467,7 @@ def set_other_subscriber_entities_loop(
 
         if not loop_name:
             raise ValueError(
-                f"unable to map identifier {identifier} to a claim entity loop"
+                f"unable to map identifier {shown_code(identifier)} to a claim entity loop"
             )
 
         other_subscriber = _get_other_subscriber(context)

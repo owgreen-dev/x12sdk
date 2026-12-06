@@ -645,7 +645,7 @@ class Loop2300(X12SegmentGroup):
 
         if claim_amount != line_total:
             raise ValueError(
-                f"Claim Amount {claim_amount} != Service Line Total {line_total}"
+                "Claim Amount (CLM02) != Service Line Total (the sum of the line charges)"
             )
 
         return self
