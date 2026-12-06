@@ -174,6 +174,7 @@ Supported transaction sets:
 | 834 | 005010X220A1 | Benefit enrollment and maintenance | yes | `generate_834` | |
 | 270 / 271 | 005010X279A1 | Eligibility inquiry / response | yes | `generate_270` / `generate_271` | `members()` |
 | 276 / 277 | 005010X212 | Claim status inquiry / response | yes | `generate_276` / `generate_277` | `claims()` |
+| 277CA | 005010X214 | Claim acknowledgment | yes | | |
 | 999 | 005010X231A1 | Implementation acknowledgment | yes | | |
 
 Every transaction is parsed into a validated Pydantic model and can be

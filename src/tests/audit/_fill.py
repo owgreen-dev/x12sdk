@@ -330,3 +330,16 @@ def _rdm_names_the_payee(kwargs: Dict[str, Any]) -> Dict[str, Any]:
 for _shared in ("shared-v5010", "shared-v4010"):
     OVERRIDES[(_shared, "EqSegment")] = _eq_asks_about_something
     OVERRIDES[(_shared, "RdmSegment")] = _rdm_names_the_payee
+
+
+def _receipt_and_process_dates(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """The 277CA 2200A carries one receipt date (050) and one process date (009)."""
+    first, second = kwargs["dtp_segment"]
+    kwargs["dtp_segment"] = [
+        first.model_copy(update={"date_time_qualifier": "050"}),
+        second.model_copy(update={"date_time_qualifier": "009"}),
+    ]
+    return kwargs
+
+
+OVERRIDES[("277_005010X214", "Loop2200A")] = _receipt_and_process_dates

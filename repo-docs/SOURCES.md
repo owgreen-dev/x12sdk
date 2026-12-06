@@ -44,3 +44,32 @@ Where these sources disagree, x12sdk reads every variant they show and
 writes the one the base standard describes. Two examples: files naming
 `005010X231` as well as `005010X231A1` are read, and loop identifiers longer
 than four characters (such as `2010BA`) are accepted in IK303 and CTX04.
+
+## 277CA health care claim acknowledgment (005010X214)
+
+Added in the release after 3.2.0. All sources accessed 2026-12-05.
+
+Public reference pages:
+- Stedi, HIPAA 277CA reference: https://www.stedi.com/edi/hipaa/transaction-set/277-B3
+  (loop and segment order, usage and repeats, GS01 `HN`, the conditions for
+  the provider, claim and service line levels)
+- Stedi, X12 005010 segment pages for BHT, HL, NM1, TRN, DTP, STC, QTY, AMT,
+  REF and SVC, under https://www.stedi.com/edi/x12-005010/segment/ (element
+  positions, types and lengths)
+
+Public companion guides:
+- South Carolina Department of Health and Human Services, 277CA companion
+  guide (2013): https://scdhhs.gov/sites/dhhs/files/managedcare/277CA%20Companion%20Guide_Final_0.pdf
+  (element usage per loop, BHT values, HL codes and HL04 rules, the qualifiers
+  for NM1, TRN, DTP, QTY, AMT and REF, SVC01 qualifiers)
+- CGS, 999 and 277CA job aid (2013): https://www.cgsmedicare.com/pdf/999_277ca_jobaid.pdf
+  (accepted and rejected structures, provider-level rejection)
+- CMS Standard Companion Guide 837P (CEDI, v5.7, October 2026), listed above
+  (accepted and rejected 277CA structures)
+- Blue Shield of California Promise, secondary 277CA companion guide (2020):
+  https://www.blueshieldca.com/content/dam/bsca/en/shared/documents/legacy/BSP_2020_Promise_Secondary_277CA_Adjudicated_Encounters_Companion_Guide.pdf
+  (which claim transaction values the trace numbers carry)
+
+The claim status category, claim status and entity identifier codes used in
+STC are external code lists with their own maintainer. x12sdk keeps them as
+written and does not list them or their descriptions.
