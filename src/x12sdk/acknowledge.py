@@ -38,7 +38,12 @@ from pydantic import ValidationError
 
 from .io import X12SegmentReader, write_transactions
 from .models import X12SegmentGroup
-from .parsing import X12ParseException, X12Parser, create_parser
+from .parsing import (
+    X12LostSegmentsException,
+    X12ParseException,
+    X12Parser,
+    create_parser,
+)
 from .support import count_segments, get_latest_implementation_version
 
 __all__ = ["acknowledge_999", "acknowledge_ta1"]
@@ -296,12 +301,50 @@ class _TrackingParser(X12Parser):
         self.position = 0
         #: id(segment record) -> (position in the set, segment ID)
         self.positions: Dict[int, Tuple[int, str]] = {}
+        #: every record read, kept alive so an id is never reused for another
+        self.records: List[Dict] = []
 
     def _parse_segment(self, segment_name: str, segment_fields: List[str]) -> Dict:
         record = super()._parse_segment(segment_name, segment_fields)
         self.position += 1
         self.positions[id(record)] = (self.position, segment_name)
+        self.records.append(record)
         return record
+
+
+def _held_records(node: Any, model: Any, found: set) -> None:
+    """
+    Collects the ids of the segment records the model will hold: those under
+    keys the loop's model has a field for. A record under any other key is
+    ignored by the model, and one replaced by a later record is not there.
+    """
+    for key, value in node.items():
+        if key not in model.model_fields:
+            continue
+        items = value if isinstance(value, list) else [value]
+        if key.endswith("_segment"):
+            found.update(id(item) for item in items)
+            continue
+        inner = _segment_group(model.model_fields[key].annotation)
+        for item in items:
+            if isinstance(item, dict) and inner is not None:
+                _held_records(item, inner, found)
+
+
+def _lost_segments(parser: "_TrackingParser") -> List[_SegmentError]:
+    """
+    The segments that were read but that the transaction model will not
+    hold, as IK3 errors with code 2 (unexpected segment). Call only while the
+    set's records are still in the parser context.
+    """
+    held: set = set()
+    _held_records(parser._context.transaction_data, parser._transaction_model, held)
+    lost = sorted(
+        parser.positions[id(record)]
+        for record in parser.records
+        if id(record) not in held
+    )
+    return [_SegmentError(name, position, None, "2") for position, name in lost]
 
 
 @dataclass
@@ -521,11 +564,25 @@ def _check_set(
                     unplaced.append(detail)
                 else:
                     _merge(result.segment_errors, found)
+            # A count that disagrees although SE01 matched the segments read
+            # (no code 4) means the model is missing segments it was given.
+            counted = [d for d in unplaced if "segment count" in d["msg"]]
+            if counted and "4" not in result.set_errors:
+                lost = _lost_segments(parser)
+                for found in lost:
+                    _merge(result.segment_errors, found)
+                if not lost:
+                    result.set_errors.append("I5")
             # An error about a loop or the whole set has no segment to name.
-            # The SE count is left out: it is checked above on the raw
-            # segments and reported as 4.
+            # A count error with code 4 is already reported above.
             if any("segment count" not in d["msg"] for d in unplaced):
                 result.set_errors.append("I5")
+            break
+        except X12LostSegmentsException:
+            # The set closed, but the model holds fewer segments than were
+            # read: name each one it lost.
+            for found in _lost_segments(parser):
+                _merge(result.segment_errors, found)
             break
         except (X12ParseException, ValueError, KeyError, IndexError) as error:
             current = parser._context.loop_name

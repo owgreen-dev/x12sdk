@@ -20,7 +20,7 @@ from typing import Dict, Iterable, Iterator, List, Optional, TextIO, Tuple, Unio
 
 from .config import IsaDelimiters, TransactionSetVersionIds, get_config
 from .models import X12Delimiters, X12SegmentGroup, X12SegmentName
-from .parsing import X12Parser, create_parser
+from .parsing import X12ParseException, X12Parser, create_parser
 from .support import is_x12_data, is_x12_file
 
 logger = logging.getLogger(__name__)
@@ -161,6 +161,124 @@ class X12SegmentReader:
                 yield (segment_fields[0].upper(), segment_fields)
 
 
+def _field(segment_fields: List[str], index: int) -> str:
+    """An element of a control segment, or "" when the segment is too short."""
+    return segment_fields[index].strip() if len(segment_fields) > index else ""
+
+
+class _EnvelopeCheck:
+    """
+    Follows the ISA/GS/ST/SE/GE/IEA envelope as segments stream past, and
+    refuses input that would otherwise lose a transaction set without saying
+    so.
+
+    Refused, with an X12ParseException that names no file content:
+
+    - a segment outside any transaction set (before ST, or between SE and the
+      next ST, GE or IEA);
+    - an ST, GE, IEA or the end of input while a transaction set is still
+      open (its SE never came, so the set would be dropped);
+    - a GS before the previous group's GE, or an ISA before the previous IEA;
+    - a GE whose count (GE01) is not the number of sets in the group, or
+      whose control number (GE02) is not the group's GS06;
+    - an IEA whose count (IEA01) is not the number of groups, or whose control
+      number (IEA02) is not the ISA13;
+    - input that ends before the GE or IEA it opened.
+
+    A file with no GS is still read (the reader falls back to ST03 for the
+    version); its sets are then checked without group counts.
+    """
+
+    def __init__(self) -> None:
+        self.in_interchange = False
+        self.in_group = False
+        self.open_set = False
+        self.isa_control = ""
+        self.gs_control = ""
+        self.groups = 0
+        self.sets = 0
+
+    @staticmethod
+    def _refuse(message: str) -> None:
+        raise X12ParseException(f"envelope: {message}")
+
+    def see(self, segment_name: str, segment_fields: List[str]) -> None:
+        """Checks one segment against the envelope state, before it is parsed."""
+        if segment_name == X12SegmentName.ISA:
+            if self.in_interchange:
+                self._refuse("an ISA segment comes before the previous IEA")
+            self.in_interchange = True
+            self.isa_control = _field(segment_fields, 13)
+            self.groups = 0
+        elif segment_name == X12SegmentName.GS:
+            if self.open_set:
+                self._refuse("a GS segment comes before the open set's SE")
+            if self.in_group:
+                self._refuse("a GS segment comes before the previous GE")
+            self.in_group = True
+            self.gs_control = _field(segment_fields, 6)
+            self.groups += 1
+            self.sets = 0
+        elif segment_name == X12SegmentName.GE:
+            if self.open_set:
+                self._refuse(
+                    "the functional group ends (GE) while a transaction set has "
+                    "no SE, so that set would be lost"
+                )
+            if not self.in_group:
+                self._refuse("a GE segment has no GS")
+            if _field(segment_fields, 1) != str(self.sets):
+                self._refuse(
+                    f"GE01 does not match the {self.sets} transaction set"
+                    f"{'s' if self.sets != 1 else ''} in the group"
+                )
+            if _field(segment_fields, 2) != self.gs_control:
+                self._refuse("GE02 does not match the group's GS06")
+            self.in_group = False
+        elif segment_name == X12SegmentName.IEA:
+            if self.open_set:
+                self._refuse(
+                    "the interchange ends (IEA) while a transaction set has no "
+                    "SE, so that set would be lost"
+                )
+            if self.in_group:
+                self._refuse("the interchange ends (IEA) before the group's GE")
+            if _field(segment_fields, 1) != str(self.groups):
+                self._refuse(
+                    f"IEA01 does not match the {self.groups} functional group"
+                    f"{'s' if self.groups != 1 else ''} in the interchange"
+                )
+            if _field(segment_fields, 2) != self.isa_control:
+                self._refuse("IEA02 does not match the ISA13")
+            self.in_interchange = False
+        elif segment_name == X12SegmentName.ST:
+            if self.open_set:
+                self._refuse(
+                    "an ST segment comes before the previous set's SE, so that "
+                    "set would be lost"
+                )
+            self.open_set = True
+        elif not self.open_set:
+            self._refuse("a segment comes outside any transaction set (ST to SE)")
+
+    def closed_set(self) -> None:
+        """Records that the open set's SE was read and its model built."""
+        self.open_set = False
+        self.sets += 1
+
+    def finish(self) -> None:
+        """Checks that the input did not end inside a set, group or interchange."""
+        if self.open_set:
+            self._refuse(
+                "the input ends inside a transaction set (no SE), so that set "
+                "would be lost"
+            )
+        if self.in_group:
+            self._refuse("the input ends before the functional group's GE")
+        if self.in_interchange:
+            self._refuse("the input ends before the interchange's IEA")
+
+
 class X12ModelReader:
     """
     The X12ModelReader parses X12 segments into transactional models.
@@ -244,8 +362,12 @@ class X12ModelReader:
         """
         version: Optional[str] = None
         transaction_code: Optional[str] = None
+        envelope = _EnvelopeCheck()
+        parser: Optional[X12Parser] = None
 
         for segment_name, segment_fields in self._x12_segment_reader.segments():
+            envelope.see(segment_name, segment_fields)
+
             if self._is_group_header(segment_name):
                 version: str = segment_fields[
                     TransactionSetVersionIds.IMPLEMENTATION_VERSION
@@ -272,7 +394,10 @@ class X12ModelReader:
                 segment_name, segment_fields, self.output_delimiters
             )
             if model:
+                envelope.closed_set()
                 yield model
+
+        envelope.finish()
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         """

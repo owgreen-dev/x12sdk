@@ -43,7 +43,25 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   claim status response (005010X212); the ST03 value picks the model. Three
   synthetic samples join the round-trip sweep.
 
-The security, changed and fixed entries below were contributed by
+### Security
+- **Malformed files can no longer pass as valid while losing data**
+  ([GHSA-234j-8gcp-9rp3](https://github.com/owgreen-dev/x12sdk/security/advisories/GHSA-234j-8gcp-9rp3)).
+  Until now a segment the transaction's loops had no place for was dropped,
+  and a loop that opened twice replaced the first. So a file with an HL
+  segment removed could read with one patient's claims under another
+  patient, and SE01 was the only check that could notice. A transaction set
+  that holds fewer segments than were read for it is now refused with
+  `X12LostSegmentsException`, a subclass of `X12ParseException`. The reader
+  also refuses:
+  - a set whose SE never comes, which until now was dropped when the next ST
+    arrived;
+  - a segment outside any set;
+  - input that ends inside a set, group or interchange;
+  - GE01/IEA01 counts, or GE02/IEA02 control numbers, that do not match.
+  `acknowledge_999` reports each segment a set would lose as an IK3 with
+  code 2, and no longer accepts such a set.
+
+The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).
 
 ### Security

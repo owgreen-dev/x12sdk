@@ -33,6 +33,13 @@ class X12ParseException(Exception):
     pass
 
 
+class X12LostSegmentsException(X12ParseException):
+    """
+    Raised when a transaction set closes holding fewer segments than were
+    read for it: the loops had no place for some of them.
+    """
+
+
 def _field_equals(segment_data: Dict, field_name: str, expected: str) -> bool:
     """
     Case-insensitive equality of a parsed segment field against an expected value.
@@ -328,6 +335,12 @@ class X12Parser(ABC):
 
         model: Optional[X12SegmentGroup] = None
 
+        # every segment of the transaction set is counted, so one the loops
+        # could not hold is noticed when the set closes (see below)
+        if segment_name == "ST":
+            self._received = 0
+        self._received += 1
+
         # convert segment data to a dictionary "record"
         segment_data: Dict = self._parse_segment(segment_name, segment_fields)
         if output_delimiters:
@@ -389,6 +402,10 @@ class X12Parser(ABC):
         if self._is_final_segment(segment_name):
             self._context.mark_transaction_complete()
             model: X12SegmentGroup = self.load_model()
+            received, self._received = self._received, 0
+            # checked before the reset, so a refused set's records stay in
+            # the context for callers that report where the loss was
+            self._refuse_lost_segments(model, received)
             self._context.reset_transaction()
             return model
 
@@ -412,6 +429,31 @@ class X12Parser(ABC):
         self._segment_models: Dict = segment_models
         self._delimiters: X12Delimiters = x12_delimiters or X12Delimiters()
         self._context: X12ParserContext = X12ParserContext()
+        self._received: int = 0
+
+    @staticmethod
+    def _refuse_lost_segments(model: X12SegmentGroup, received: int) -> None:
+        """
+        Refuses a transaction set whose model holds fewer segments than were
+        read for it.
+
+        A segment the loops have no place for (a patient name after a missing
+        HL segment, say) or a loop that opens twice would otherwise be dropped
+        while the set still validated, and the claims that followed could be
+        attributed to the wrong patient. The model's own SE01 check has
+        already made SE01 equal to the number of segments it holds, so the
+        two counts are compared here. The message carries no file content.
+        """
+        placed = model.footer.se_segment.transaction_segment_count
+        if received != placed:
+            lost = received - placed
+            raise X12LostSegmentsException(
+                f"{lost} segment{'s' if lost != 1 else ''} of the transaction "
+                f"set could not be placed in its loops, so the set would lose data: "
+                f"{received} segments were read but the model holds {placed}. "
+                f"The file is malformed, for example an HL segment is missing "
+                f"or segments are out of order."
+            )
 
 
 def _transaction_module(

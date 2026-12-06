@@ -87,7 +87,7 @@ def large_x12_message() -> str:
         )
         x12_message += transaction_set + "\n"
 
-    x12_message += "\n".join(["GE*1*1~", "IEA*1*000000907~"])
+    x12_message += "\n".join(["GE*10*1~", "IEA*1*000000907~"])
 
     return x12_message
 
