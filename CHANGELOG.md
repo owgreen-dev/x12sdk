@@ -60,8 +60,6 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - GE01/IEA01 counts, or GE02/IEA02 control numbers, that do not match.
   `acknowledge_999` reports each segment a set would lose as an IK3 with
   code 2, and no longer accepts such a set.
-
-### Security
 - **Error messages no longer quote values from the file.** A bad date
   (`Invalid date value 19841399`), the HL numbers of a broken hierarchy, the
   amounts of a claim that does not balance, and codes the parser could not
