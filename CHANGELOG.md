@@ -89,6 +89,23 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   subclass of both `X12ParseException` and `KeyError`, so existing
   `except KeyError` code still catches it. `check()` reports these in plain
   words instead of calling them a malformed envelope.
+### Changed
+- **Importing x12sdk no longer loads a `.env` file.** `import x12sdk` called
+  `load_dotenv()`, which searched the folders above the code for a `.env`
+  and put every variable in it into the process environment, including proxy
+  settings and unrelated secrets. Inherited by child processes and by the MCP
+  server, this is not something a library should do. The `X12_*` settings
+  are still read from the environment. If you kept them in a `.env`, load it
+  in your application. `python-dotenv` is no longer a direct dependency
+  (pydantic-settings still installs it), and the minimum `pydantic` is now
+  2.4.
+- **The MCP server reads at most 5,000,000 characters per call, and its
+  generators make at most 2,000 items (was 10,000).** A tool's answer can be
+  several times its input, and all of it lands in the assistant's context.
+  `denial_rate` and `dependent_rate` must be numbers from 0 to 1. The server
+  no longer checks whether a string names a file before refusing it, so its
+  answer can't reveal whether a path exists. The MCP guide now says to treat
+  tool output as data, not instructions.
 
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).

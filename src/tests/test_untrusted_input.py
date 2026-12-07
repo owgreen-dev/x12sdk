@@ -299,3 +299,47 @@ def test_no_single_element_is_quoted_in_problems(make, marker):
                     continue
                 assert marker not in problem.message, (segments[index][:3], position)
                 assert marker not in problem.location
+
+
+def test_importing_x12sdk_does_not_load_a_dotenv(tmp_path):
+    """A .env next to the caller is not read into the environment."""
+    import subprocess
+    import sys
+
+    (tmp_path / ".env").write_text("X12SDK_DOTENV_PROBE=loaded\n")
+    probe = "import os, x12sdk; print(os.environ.get('X12SDK_DOTENV_PROBE', 'absent'))"
+    result = subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "absent"
+
+
+def test_mcp_input_is_capped_and_paths_are_not_probed(tmp_path, monkeypatch):
+    from x12sdk import mcp_server
+
+    too_big = "ISA" + "*" * mcp_server.MAX_INPUT_CHARS
+    assert not mcp_server.validate_x12(too_big)["valid"]
+
+    # a directory whose name starts with ISA: the answer is the same whether
+    # the path exists or not
+    (tmp_path / "ISAx").mkdir()
+    (tmp_path / "ISAx" / "real.835").write_text("x")
+    monkeypatch.chdir(tmp_path)
+    answers = {
+        str(mcp_server.validate_x12(path)) for path in ("ISAx/real.835", "ISAx/none")
+    }
+    assert len(answers) == 1
+
+
+@pytest.mark.parametrize("rate", [-0.1, 1.5, float("nan"), float("inf"), True])
+def test_mcp_rates_must_be_shares(rate):
+    from x12sdk.mcp_server import generate_claim_pair, generate_x12
+
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        generate_claim_pair(claims=1, denial_rate=rate)
+    with pytest.raises(ValueError, match="from 0 to 1"):
+        generate_x12("837p", count=1, dependent_rate=rate)

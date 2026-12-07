@@ -51,7 +51,7 @@ why, rather than sending a traceback.
 | Numbers that exhaust memory | Decimal elements must be plain X12 decimals of at most 18 digits. `1E+999999999` and similar forms are rejected before anything sums or writes them. |
 | Confusing delimiters | An interchange whose delimiters repeat, or are letters, digits or spaces, is rejected. |
 | Choosing what is imported | The transaction set code (ST01) and version (GS08/ST03) pick the parser module. Both are checked against the sets the library supports before anything is imported. |
-| Oversized generator calls from an AI assistant | The MCP server's generators make at most 10,000 claims, members or patients per call. |
+| Oversized calls from an AI assistant | The MCP server reads at most 5,000,000 characters of X12 per call, and its generators make at most 2,000 claims, members or patients per call. Its tools never look at the file system, so they cannot say whether a path exists. |
 
 The test suite checks each of these in `src/tests/test_untrusted_input.py`.
 It includes runs that replace every element of every segment with a marker,
