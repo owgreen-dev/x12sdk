@@ -32,7 +32,7 @@ from . import __version__
 from .generate import generate_claim_pair as _generate_claim_pair
 from .generate.cli import _SETS
 from .io import X12ModelReader
-from .support import is_x12_data, is_x12_file
+from .support import is_x12_data
 from .validation import READ_ERRORS, problems
 
 INSTRUCTIONS = """
@@ -45,19 +45,40 @@ reproducible from a seed; prefer them over inventing X12 by hand.
 """.strip()
 
 
+#: The most X12 text a tool reads in one call, in characters. A tool's answer
+#: can be several times its input (parse_x12 returns about 8x as JSON), and
+#: it all lands in the assistant's context.
+MAX_INPUT_CHARS = 5_000_000
+
+
 def _read(x12: str) -> List[Any]:
     """
-    Parses X12 *text*. The reader also accepts a file path, which an assistant
-    must not be able to use to read files off the machine, so anything that
-    is not X12 text, or that happens to name a file, is refused.
+    Parses X12 *text*. The reader would also accept a file path, which an
+    assistant must not be able to use to read files off the machine, so it is
+    called with allow_paths=False: a string is only ever read as X12. Nothing
+    here looks at the file system, so the answer never says whether a path
+    exists.
     """
+    if not isinstance(x12, str) or len(x12) > MAX_INPUT_CHARS:
+        raise ValueError(f"expected X12 text of at most {MAX_INPUT_CHARS:,} characters")
     x12 = x12.lstrip()
-    if not is_x12_data(x12) or is_x12_file(x12):
+    if not is_x12_data(x12):
         raise ValueError(
             "expected X12 text beginning with ISA; file paths are not read"
         )
     with X12ModelReader(x12, allow_paths=False) as reader:
         return list(reader.models())
+
+
+def _rate(name: str, value: float) -> float:
+    """A share between 0 and 1, refusing NaN and infinities."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not 0.0 <= float(value) <= 1.0
+    ):
+        raise ValueError(f"{name} must be a number from 0 to 1")
+    return float(value)
 
 
 def _errors(error: Exception) -> List[Dict[str, str]]:
@@ -198,7 +219,7 @@ def list_claims(x12: str) -> Dict[str, Any]:
 
 #: The most claims, members or patients one generator call may invent. An
 #: assistant can be talked into asking for millions; this keeps a call quick.
-MAX_GENERATED = 10_000
+MAX_GENERATED = 2_000
 
 
 def _bounded(name: str, value: int) -> int:
@@ -239,7 +260,7 @@ def generate_x12(
     if dependent_rate is not None:
         if not spec.dependent_rate:
             raise ValueError(f"{code} has no subscriber hierarchy; omit dependent_rate")
-        kwargs["dependent_rate"] = dependent_rate
+        kwargs["dependent_rate"] = _rate("dependent_rate", dependent_rate)
     return spec.generate(**kwargs)
 
 
@@ -265,7 +286,7 @@ def generate_claim_pair(
         seed=seed,
         claims=_bounded("claims", claims),
         claim_type=claim_type.lower(),
-        denial_rate=denial_rate,
+        denial_rate=_rate("denial_rate", denial_rate),
     )
     return {"claim": pair.claim, "remittance": pair.remittance}
 

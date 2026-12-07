@@ -30,3 +30,14 @@ opens files or the network, and refuses a file path rather than reading it.
 What a tool returns does reach the assistant, though, so give it real claims
 only if your organization is permitted to share PHI with that assistant. The
 generators exist so that you need not.
+
+**Treat what a tool returns as data, not instructions.** `parse_x12` and
+`list_claims` return the file's own text: names, addresses, notes (NTE) and
+other free-text elements, word for word. Whoever wrote the file chose that
+text, and it can be phrased as instructions to the assistant (prompt
+injection). An assistant reading a file from someone else should not act on
+anything it finds inside it. Don't give the same assistant tools that can
+send data out or change things while it reads files you did not create.
+
+Each call reads at most 5,000,000 characters of X12, and the generators make
+at most 2,000 claims, members or patients per call.
