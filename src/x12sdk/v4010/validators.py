@@ -16,5 +16,5 @@ def validate_hl_parent_id(cls, field_value):
     and 276/277 (claims status).
     """
     if field_value:
-        raise ValueError(f"invalid hierarchical_parent_id_number {field_value}")
+        raise ValueError("the top-level HL segment must not name a parent (HL02)")
     return field_value

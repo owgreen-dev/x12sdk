@@ -9,6 +9,7 @@ from typing import Literal, Optional
 
 from pydantic import Field, model_validator
 
+from x12sdk.support import shown_code
 from x12sdk.v4010.segments import (
     AmtSegment,
     BhtSegment,
@@ -844,7 +845,9 @@ class Loop2300CrcSegment(CrcSegment):
         elif code_category == "77":
             Loop2300CrcHomeHealthMentalStatus(**values)
         else:
-            raise ValueError(f"Unknown CRC01 code category value {code_category}")
+            raise ValueError(
+                f"Unknown CRC01 code category value {shown_code(code_category)}"
+            )
         return self
 
 

@@ -26,6 +26,7 @@ from typing import List, Optional
 from pydantic import Field, model_validator
 
 from x12sdk.models import X12SegmentGroup
+from x12sdk.support import shown_code
 from x12sdk.v5010.segments import (
     DmgSegment,
     EbSegment,
@@ -291,7 +292,9 @@ class Loop2110C(X12SegmentGroup):
         }
 
         if ref_types and benefit_code == "R" and (ref_types - arc_ref_types):
-            raise ValueError(f"{ref_types} are not valid for American Red Cross")
+            raise ValueError(
+                f"{sorted(shown_code(r) for r in ref_types)} are not valid for American Red Cross"
+            )
 
         return self
 

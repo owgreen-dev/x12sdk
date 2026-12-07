@@ -9,6 +9,7 @@ from typing import List
 from pydantic import Field, model_validator
 
 from x12sdk.models import X12SegmentGroup
+from x12sdk.support import shown_code, shown_number
 from x12sdk.validators import validate_hl_linkage, validate_segment_count
 
 from .loops import Footer, Header, Loop2000A
@@ -60,6 +61,6 @@ def _check_child_code(hl_segment, has_children: bool) -> None:
     expected = "1" if has_children else "0"
     if hl_segment.hierarchical_child_code != expected:
         raise ValueError(
-            f"HL {hl_segment.hierarchical_id_number} has HL04 "
-            f"{hl_segment.hierarchical_child_code} but expected {expected}"
+            f"HL {shown_number(hl_segment.hierarchical_id_number)} has HL04 "
+            f"{shown_code(hl_segment.hierarchical_child_code)} but expected {expected}"
         )

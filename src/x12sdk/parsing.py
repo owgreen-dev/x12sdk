@@ -33,6 +33,19 @@ class X12ParseException(Exception):
     pass
 
 
+class X12UnsupportedException(X12ParseException, KeyError):
+    """
+    Raised when the input names a transaction set, version or segment the
+    library does not support. It is also a KeyError, which the readers raised
+    for these cases before 3.3.0, so existing ``except KeyError`` code still
+    catches it.
+    """
+
+    def __str__(self) -> str:
+        # KeyError quotes its message; this is a sentence, not a key.
+        return Exception.__str__(self)
+
+
 class X12LostSegmentsException(X12ParseException):
     """
     Raised when a transaction set closes holding fewer segments than were

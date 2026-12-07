@@ -47,7 +47,7 @@ def test_a_problem_is_located_in_words_without_the_file_content():
     assert not result.valid
     (problem,) = result.problems
     assert problem.where == "loop 2000A #1 › loop 2000B #1 › loop 2300 #1"
-    assert problem.message.startswith("Claim Amount 9")
+    assert problem.message.startswith("Claim Amount (CLM02) != Service Line Total")
     assert "input_value" not in problem.message
     assert "PCN000001" not in problem.message
 
@@ -55,7 +55,7 @@ def test_a_problem_is_located_in_words_without_the_file_content():
 @pytest.mark.parametrize(
     "content,expected",
     [
-        ("ISA*bad", "interchange envelope is incomplete or malformed"),
+        ("ISA*bad", "the ISA segment is incomplete"),
         ("hello world\n", "not an X12 file"),
     ],
 )

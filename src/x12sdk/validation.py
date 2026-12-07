@@ -142,7 +142,7 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
             text if is_x12_data(text) else source, allow_paths=allow_paths
         ) as reader:
             models = list(reader.models())
-    except (IndexError, KeyError):
+    except IndexError:
         return CheckResult(
             valid=False,
             problems=[

@@ -18,7 +18,7 @@ from typing import Dict, Union
 
 from pydantic import ValidationInfo
 
-from .support import count_segments, parse_x12_date
+from .support import count_segments, parse_x12_date, shown_number
 
 
 def _validate_duplicate_codes(values: Dict, segment_name: str, code_field: str):
@@ -109,13 +109,6 @@ def validate_date_field(
     """
     from x12sdk.v5010.segments import DtpSegment
 
-    def handle_x12_date(date_string: str):
-        """Parses a x12 date string, raising a ValueError if an error occurs"""
-        try:
-            return parse_x12_date(date_string)
-        except ValueError:
-            raise ValueError(f"Invalid date value {date_string}")
-
     qualifier = info.data.get("date_time_period_format_qualifier")
 
     # the date field may be "optional" in which case the qualifier is not present
@@ -123,17 +116,24 @@ def validate_date_field(
     if not qualifier:
         return v
 
-    if (
-        qualifier == DtpSegment.DateTimePeriodFormatQualifier.DATE_RANGE
-        and "-" not in v
-    ):
-        raise ValueError(f"Invalid date range {v}")
-    elif qualifier == DtpSegment.DateTimePeriodFormatQualifier.DATE_RANGE:
-        for d in v.split("-"):
-            handle_x12_date(d)
+    if qualifier == DtpSegment.DateTimePeriodFormatQualifier.DATE_RANGE:
+        # Exactly two dates, the first on or before the second. The messages
+        # never quote the value, which may be PHI.
+        parts = v.split("-") if isinstance(v, str) else []
+        if len(parts) != 2:
+            raise ValueError("invalid date range: expected CCYYMMDD-CCYYMMDD")
+        start, end = (parse_x12_date(part) for part in parts)
+        if start is None or end is None or len(parts[0]) != 8 or len(parts[1]) != 8:
+            raise ValueError("invalid date range: expected CCYYMMDD-CCYYMMDD")
+        if start > end:
+            raise ValueError("invalid date range: the start is after the end")
         return v
-    else:
-        return handle_x12_date(v)
+    if qualifier == DtpSegment.DateTimePeriodFormatQualifier.SPECIFIC_DATE:
+        if isinstance(v, str) and len(v) != 8:
+            raise ValueError("invalid date: expected CCYYMMDD")
+        return parse_x12_date(v)
+    # Another format (a year, a month, a time stamp): kept as written.
+    return v
 
 
 def validate_segment_count(self):
@@ -182,14 +182,19 @@ def validate_hl_linkage(self):
             hl_id = (hl_segment.hierarchical_id_number or "").strip()
             parent = (hl_segment.hierarchical_parent_id_number or "").strip()
             if hl_id in seen:
-                raise ValueError(f"duplicate HL id {hl_id!r}")
+                raise ValueError(f"duplicate HL id {shown_number(hl_id)}")
             seen.add(hl_id)
             expected = (enclosing_id or "").strip()
             if parent != expected:
                 where = (
-                    f"nested under HL {expected!r}" if expected else "at the top level"
+                    f"nested under HL {shown_number(expected)}"
+                    if expected
+                    else "at the top level"
                 )
-                raise ValueError(f"HL {hl_id!r} names parent {parent!r} but is {where}")
+                raise ValueError(
+                    f"HL {shown_number(hl_id)} names parent {shown_number(parent)} "
+                    f"but is {where}"
+                )
             current = hl_id
         for name in type(group).model_fields:
             if not name.startswith("loop_"):

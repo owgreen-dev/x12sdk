@@ -97,7 +97,7 @@ def test_the_claim_total_must_equal_the_dental_lines():
     bad = claim.clm_segment.model_copy(
         update={"total_claim_charge_amount": Decimal("999.00")}
     )
-    with pytest.raises(ValueError, match="Claim Amount 999.00 != Service Line Total"):
+    with pytest.raises(ValueError, match="Claim Amount .CLM02. != Service Line Total"):
         type(claim)(**{**claim.__dict__, "clm_segment": bad})
 
 
