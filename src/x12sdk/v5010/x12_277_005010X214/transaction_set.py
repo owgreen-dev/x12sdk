@@ -16,8 +16,15 @@ from .loops import Footer, Header, Loop2000A
 
 
 def _accepted(loop) -> bool:
-    """True when any status segment of the loop accepts the item (STC03 WQ)."""
-    return any(stc.action_code == "WQ" for stc in loop.stc_segment or [])
+    """
+    True when the loop's status segments accept the item (STC03 WQ). A loop
+    whose statuses disagree (one WQ, one U) is refused: a reader taking the
+    first status would see the opposite of one taking the last.
+    """
+    actions = {stc.action_code for stc in loop.stc_segment or []}
+    if len(actions) > 1:
+        raise ValueError("a loop's STC03 statuses disagree (both WQ and U)")
+    return actions == {"WQ"}
 
 
 class HealthCareClaimAcknowledgment(X12SegmentGroup):
@@ -53,6 +60,14 @@ class HealthCareClaimAcknowledgment(X12SegmentGroup):
                     _check_child_code(
                         loop_2000c.hl_segment, bool(loop_2000c.loop_2000d)
                     )
+                    # the statuses of each provider, claim and line agree too
+                    if loop_2000c.loop_2200c is not None:
+                        _accepted(loop_2000c.loop_2200c)
+                    for patient in loop_2000c.loop_2000d or []:
+                        for claim in patient.loop_2200d:
+                            _accepted(claim)
+                            for line in claim.loop_2220d or []:
+                                _accepted(line)
         return self
 
 

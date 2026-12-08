@@ -76,6 +76,8 @@ Set-level and group-level problems get their own codes:
 | An implementation version it does not know | `IK5*R*I6` |
 | Two sets with the same ST02 | `IK5*R*23` on both |
 | No GE, GE02 differs from GS06, GE01 wrong | `AK9*R` with `AK905` 3, 4 or 5 |
+| A segment in the group but outside any set | `AK9*R`, with no set counted as accepted |
+| A segment the set's model has no place for | `IK3` with code `2` at its position |
 
 `report_accepted_sets=False` leaves accepted sets out, as some receivers do;
 by default every set gets an AK2 loop, as Medicare's do.
@@ -88,6 +90,8 @@ TA104 is `R` and TA105 is the first problem found:
 | Note | Problem |
 |---|---|
 | `001` | ISA13 and IEA02 differ |
+| `005`, `007` | ISA05 or ISA07 (sender or receiver qualifier) is not two letters or digits |
+| `006`, `008` | ISA06 or ISA08 (sender or receiver ID) is blank, too short, or holds a character that can't be written back |
 | `014`, `015` | ISA09 is not a date, ISA10 not a time |
 | `017` | ISA12 is not `00501` |
 | `018` | ISA13 is not nine digits |
@@ -99,7 +103,9 @@ TA104 is `R` and TA105 is the first problem found:
 
 Receivers usually send a TA1 only when ISA14 asks for one or the envelope is
 rejected; whether to send it is up to you. The reply is its own interchange
-(ISA, TA1, IEA) with no functional group.
+(ISA, TA1, IEA) with no functional group. When the received sender or
+receiver can't be written back, the reply uses `SENDER` or `RECEIVER` (with
+qualifier `ZZ`) in its place, and the TA1 note says why.
 
 ## Privacy
 
