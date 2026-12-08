@@ -1551,7 +1551,7 @@ class HlSegment(X12Segment):
     hierarchical_id_number: str = Field(min_length=1, max_length=12)
     hierarchical_parent_id_number: str = Field(min_length=1, max_length=12)
     hierarchical_level_code: str = Field(min_length=1, max_length=2)
-    hierarchical_child_code: str = Field(min_length=1, max_length=1, pattern="^0|1$")
+    hierarchical_child_code: str = Field(min_length=1, max_length=1, pattern="^[01]$")
 
 
 class HsdSegment(X12Segment):

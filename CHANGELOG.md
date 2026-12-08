@@ -76,6 +76,31 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
+- **The 999 and TA1 builders resist hostile envelopes.**
+  - A group holding segments outside any transaction set is rejected (AK9 R,
+    none accepted) instead of accepted.
+  - A sender or receiver qualifier or ID that can't be written back gets TA1
+    note 005 to 008 and a placeholder in the reply. Before, it crashed both
+    builders, and an over-long ID was cut to 15 characters.
+  - Only printable ASCII without the reply's delimiters is copied into a
+    reply, so control characters, other scripts and bidirectional overrides
+    in ST02, CLM01 and the ISA IDs stay out.
+  - AK203 is left empty when the set is rejected for its version (I6).
+  - Merging errors is linear. A 16,000-claim 837P with 32,000 errors took
+    46 s against 13 s for the same file without errors. It now takes about as
+    long as a clean file (6 s on the same machine).
+- **The 999 model checks that its verdicts agree.** Until now these were
+  read as valid:
+  - AK901 `A` or `E` with a rejected set, or with AK904 below AK903;
+  - AK901 `R` counting accepted sets;
+  - AK901 `P` accepting none or all;
+  - IK5 `A` listing segment errors.
+- **The 277CA refuses a loop whose statuses disagree** (STC03 `WQ` and `U` in
+  the same loop). A reader taking the first status would see the opposite of
+  one taking the last.
+- The HL04 pattern is written `^[01]$`. `^0|1$` matched more than intended,
+  though the one-character limit kept that from mattering.
+
 - **Files with CRLF line endings are read.** A carriage return was left in
   front of every segment name, so every reader failed with
   `UnboundLocalError`. Line breaks between segments are now ignored, and a

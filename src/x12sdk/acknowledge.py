@@ -98,6 +98,9 @@ class _Group:
     gs: List[str]
     sets: List[_Set] = field(default_factory=list)
     ge: Optional[List[str]] = None
+    #: Segments inside the group but outside any transaction set (between
+    #: an SE and the next ST or the GE). The group is rejected for them.
+    misplaced: int = 0
 
 
 @dataclass
@@ -149,6 +152,8 @@ def _read(source: str, allow_paths: bool) -> _Interchange:
             group.sets.append(current)
         elif current is None:
             interchange.misplaced += 1
+            if group is not None:
+                group.misplaced += 1
         else:
             current.segments.append((name, fields))
             if name == "SE":
@@ -182,11 +187,32 @@ def _valid_time(value: Optional[str]) -> bool:
     return bool(re.fullmatch(r"[0-9]{4}", value or ""))
 
 
+_QUALIFIER = re.compile(r"[A-Z0-9]{2}")
+
+
+def _valid_id(value: Optional[str]) -> bool:
+    """An ISA06 or ISA08: 15 characters, at least two of them not spaces."""
+    return (
+        value is not None
+        and len(value) == 15
+        and len(value.strip()) >= 2
+        and _safe(value.strip())
+    )
+
+
 def _envelope_note(interchange: _Interchange) -> str:
     """The TA105 note code for the first envelope problem found, or 000."""
     isa = interchange.isa
     if len(isa) != 17:
         return "022"
+    if not _QUALIFIER.fullmatch(isa[5]):
+        return "005"
+    if not _valid_id(isa[6]):
+        return "006"
+    if not _QUALIFIER.fullmatch(isa[7]):
+        return "007"
+    if not _valid_id(isa[8]):
+        return "008"
     if isa[12] != "00501":
         return "017"
     if not re.fullmatch(r"[0-9]{9}", isa[13]):
@@ -211,13 +237,27 @@ def _envelope_note(interchange: _Interchange) -> str:
 
 
 def _answer_envelope(interchange: _Interchange) -> Dict[str, str]:
-    """ISA fields for a reply: sender and receiver swapped."""
+    """
+    ISA fields for a reply: sender and receiver swapped. A received qualifier
+    or ID that could not be written back as it is (wrong length, a delimiter
+    of the reply, a control character) is replaced by a placeholder, so the
+    reply can always be built, and the TA1 says what was wrong.
+    """
     isa = interchange.isa
+
+    def qualifier(position: int) -> str:
+        value = _element(isa, position)
+        return value if value and _QUALIFIER.fullmatch(value) else "ZZ"
+
+    def identifier(position: int, fallback: str) -> str:
+        value = _element(isa, position)
+        return value.strip() if _valid_id(value) else fallback
+
     return {
-        "sender_qualifier": _element(isa, 7) or "ZZ",
-        "sender_id": (_element(isa, 8) or "RECEIVER").strip() or "RECEIVER",
-        "receiver_qualifier": _element(isa, 5) or "ZZ",
-        "receiver_id": (_element(isa, 6) or "SENDER").strip() or "SENDER",
+        "sender_qualifier": qualifier(7),
+        "sender_id": identifier(8, "RECEIVER"),
+        "receiver_qualifier": qualifier(5),
+        "receiver_id": identifier(6, "SENDER"),
         "usage_indicator": isa[15] if _element(isa, 15) in ("P", "T") else "T",
     }
 
@@ -236,7 +276,8 @@ def acknowledge_ta1(
     with the note code for the first problem found otherwise: ISA13 and IEA02
     differ (001), IEA01 does not count the groups (021), the file ends before
     IEA (023), a group has no GE or a segment sits outside its envelope (024),
-    or an ISA element is invalid (014 to 022).
+    or an ISA element is invalid (005 to 008 for the sender and receiver
+    qualifiers and IDs, 014 to 022 for the rest).
 
     Receivers usually send a TA1 only when ISA14 is 1 or the envelope is
     rejected; that choice is the caller's. The reply is its own interchange,
@@ -272,9 +313,9 @@ def acknowledge_ta1(
         security_information_qualifier="00",
         security_information=" " * 10,
         interchange_sender_qualifier=reply["sender_qualifier"],
-        interchange_sender_id=reply["sender_id"].ljust(15)[:15],
+        interchange_sender_id=reply["sender_id"].ljust(15),
         interchange_receiver_qualifier=reply["receiver_qualifier"],
-        interchange_receiver_id=reply["receiver_id"].ljust(15)[:15],
+        interchange_receiver_id=reply["receiver_id"].ljust(15),
         interchange_date=created.strftime("%y%m%d"),
         interchange_time=created.strftime("%H%M"),
         repetition_separator="^",
@@ -369,6 +410,9 @@ class _SetResult:
     accepted: bool
     set_errors: List[str] = field(default_factory=list)
     segment_errors: List[_SegmentError] = field(default_factory=list)
+    #: (position, code) -> the error already in segment_errors, so merging
+    #: stays linear in the number of errors
+    by_position: Dict[Tuple[int, str], _SegmentError] = field(default_factory=dict)
 
 
 def _loop_id(part: Any) -> Optional[str]:
@@ -537,6 +581,8 @@ def _check_set(
         get_latest_implementation_version(version)
     except KeyError:
         result.set_errors.append("I6")
+        # the rejected value is not written back
+        result.implementation = None
         return result
     try:
         parser = _TrackingParser(create_parser(code, version, delimiters))
@@ -563,14 +609,14 @@ def _check_set(
                 if found is None:
                     unplaced.append(detail)
                 else:
-                    _merge(result.segment_errors, found)
+                    _merge(result, found)
             # A count that disagrees although SE01 matched the segments read
             # (no code 4) means the model is missing segments it was given.
             counted = [d for d in unplaced if "segment count" in d["msg"]]
             if counted and "4" not in result.set_errors:
                 lost = _lost_segments(parser)
                 for found in lost:
-                    _merge(result.segment_errors, found)
+                    _merge(result, found)
                 if not lost:
                     result.set_errors.append("I5")
             # An error about a loop or the whole set has no segment to name.
@@ -582,7 +628,7 @@ def _check_set(
             # The set closed, but the model holds fewer segments than were
             # read: name each one it lost.
             for found in _lost_segments(parser):
-                _merge(result.segment_errors, found)
+                _merge(result, found)
             break
         except (X12ParseException, ValueError, KeyError, IndexError) as error:
             current = parser._context.loop_name
@@ -591,17 +637,17 @@ def _check_set(
                 # Not a segment identifier, so not something to write in IK301.
                 result.set_errors.append("5")
             elif name not in parser._segment_models:
-                result.segment_errors.append(_SegmentError(name, position, loop, "1"))
+                _merge(result, _SegmentError(name, position, loop, "1"))
             elif isinstance(error, X12ParseException) and position == parser.position:
                 # Read, but the transaction has no place for it here.
-                result.segment_errors.append(_SegmentError(name, position, loop, "2"))
+                _merge(result, _SegmentError(name, position, loop, "2"))
             else:
                 found = _SegmentError(name, position, loop, "8")
                 names = parser._get_segment_field_names(name)
                 if len(fields) > len(names):
                     # More elements than the segment has: the first extra one.
                     found.elements.append((len(names), None, "3"))
-                result.segment_errors.append(found)
+                _merge(result, found)
             break
 
     # A claim whose CLM01 is itself in error is not named by it anywhere.
@@ -617,16 +663,16 @@ def _check_set(
     return result
 
 
-def _merge(errors: List[_SegmentError], found: _SegmentError) -> None:
+def _merge(result: _SetResult, found: _SegmentError) -> None:
     """One IK3 per segment: element errors in the same segment share it."""
-    for existing in errors:
-        if (existing.position, existing.code) == (found.position, found.code):
-            existing.elements += [
-                e for e in found.elements if e not in existing.elements
-            ]
-            existing.unit_in_error = existing.unit_in_error or found.unit_in_error
-            return
-    errors.append(found)
+    key = (found.position, found.code)
+    existing = result.by_position.get(key)
+    if existing is None:
+        result.by_position[key] = found
+        result.segment_errors.append(found)
+        return
+    existing.elements += [e for e in found.elements if e not in existing.elements]
+    existing.unit_in_error = existing.unit_in_error or found.unit_in_error
 
 
 def _group_errors(group: _Group) -> List[str]:
@@ -704,8 +750,11 @@ def _build_999(
         )
 
     received = len(results)
-    accepted = 0 if group_errors else sum(r.accepted for r in results)
-    if group_errors or accepted == 0:
+    # Data between the sets is in no set, so no IK5 can report it: the whole
+    # group is rejected instead of reported as accepted.
+    rejected = bool(group_errors) or group.misplaced > 0
+    accepted = 0 if rejected else sum(r.accepted for r in results)
+    if rejected or accepted == 0:
         verdict = "R"
     elif accepted == received:
         verdict = "A"
@@ -773,8 +822,16 @@ def _copy(value: Optional[str], shortest: int, longest: int) -> Optional[str]:
 
 
 def _safe(value: str) -> bool:
-    """A value that can be written in a CTX component without delimiters."""
-    return bool(value) and not any(c in value for c in "~*:^\n\r")
+    """
+    A received value that can be written back: printable ASCII only, and
+    none of the reply's delimiters. Control characters, other scripts and
+    bidirectional overrides are never copied into a reply.
+    """
+    return (
+        bool(value)
+        and all(" " <= c <= "~" for c in value)
+        and not any(c in value for c in "~*:^")
+    )
 
 
 def acknowledge_999(
@@ -793,7 +850,8 @@ def acknowledge_999(
     IK5 ``A`` (accepted) or ``R`` (rejected, with the reasons). AK9 gives the
     group's verdict: ``A`` when every set was accepted, ``P`` when some were,
     ``R`` when none were or the group's own envelope is in error (GE missing,
-    GS06 and GE02 differ, or GE01 does not count the sets).
+    GS06 and GE02 differ, or GE01 does not count the sets), or when the group
+    holds segments outside any transaction set.
 
     :param source: X12 text, or a path to a file when ``allow_paths``.
     :param allow_paths: Pass ``False`` for input from someone else.

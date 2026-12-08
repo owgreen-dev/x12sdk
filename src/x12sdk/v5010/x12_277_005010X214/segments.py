@@ -284,7 +284,7 @@ class Loop2000DHlSegment(HlSegment):
 
     hierarchical_level_code: Literal["PT"]
     hierarchical_child_code: Optional[str] = Field(
-        None, min_length=1, max_length=1, pattern="^0|1$"
+        None, min_length=1, max_length=1, pattern="^[01]$"
     )
 
 
