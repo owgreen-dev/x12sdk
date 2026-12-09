@@ -195,3 +195,13 @@ def test_277ca_statuses_in_one_loop_must_agree(anchor, added):
     text = text.replace(anchor, anchor + added, 1).replace("SE*35*", "SE*36*")
     with pytest.raises(ValidationError, match="statuses disagree"):
         read_999(text)
+
+
+def test_ak203_is_only_a_known_version():
+    """Found by the property fuzzer: a set rejected for ST01 echoed ST03."""
+    parts = claims(1)
+    set_element(parts, "ST*", 1, "ZZZ")
+    set_element(parts, "ST*", 3, "ZZMARKERZZ")
+    found = answer(join(parts))
+    assert all("ZZMARKERZZ" not in s for s in found)
+    assert any(s.startswith("IK5*R*6") for s in found)

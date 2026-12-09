@@ -44,7 +44,11 @@ from .parsing import (
     X12Parser,
     create_parser,
 )
-from .support import count_segments, get_latest_implementation_version
+from .support import (
+    X12_IMPLEMENTATION_VERSIONS,
+    count_segments,
+    get_latest_implementation_version,
+)
 
 __all__ = ["acknowledge_999", "acknowledge_ta1"]
 
@@ -559,7 +563,11 @@ def _check_set(
     result = _SetResult(
         code=code if re.fullmatch(r"[0-9]{3}", code) else "000",
         control_number=control if _copy(control, 4, 9) else "0000",
-        implementation=_copy(implementation, 1, 35),
+        # AK203 repeats ST03 only when it is a version the library knows, so
+        # a set rejected for another reason never carries unchecked text
+        implementation=implementation
+        if implementation in X12_IMPLEMENTATION_VERSIONS
+        else None,
         accepted=False,
     )
     if not re.fullmatch(r"[0-9]{3}", code):

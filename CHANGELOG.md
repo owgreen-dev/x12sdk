@@ -85,7 +85,9 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - Only printable ASCII without the reply's delimiters is copied into a
     reply, so control characters, other scripts and bidirectional overrides
     in ST02, CLM01 and the ISA IDs stay out.
-  - AK203 is left empty when the set is rejected for its version (I6).
+  - AK203 repeats ST03 only when it is an implementation version x12sdk
+    knows. Until now a set rejected for ST01, say, echoed whatever ST03 held
+    (found by the property fuzzer below).
   - Merging errors is linear. A 16,000-claim 837P with 32,000 errors took
     46 s against 13 s for the same file without errors. It now takes about as
     long as a clean file (6 s on the same machine).
@@ -129,6 +131,22 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   no longer checks whether a string names a file before refusing it, so its
   answer can't reveal whether a path exists. The MCP guide now says to treat
   tool output as data, not instructions.
+
+### Testing
+- **Property-based fuzzing** (`src/tests/test_fuzz_properties.py`).
+  Hypothesis deletes, duplicates, moves and inserts segments, replaces
+  elements, and switches line breaks in generated files of every type. For
+  any such input:
+  - reading loses nothing without a word;
+  - only documented errors are raised, and `check()` never raises;
+  - no file value appears in a problem message;
+  - a file that reads writes back the same way;
+  - the 999 builder answers it, and a set it accepts reads with every
+    segment.
+
+  Run against the code from before the 2026-12-06 fixes, it finds the lost
+  segments, the dates quoted in messages and the CRLF crash on its own.
+  `X12SDK_FUZZ_EXAMPLES=2000` runs it longer than the default.
 
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).
