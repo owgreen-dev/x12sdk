@@ -29,8 +29,8 @@ jobs:
         pip install -e ".[dev]"
     - name: Lint
       run: |
-        ruff check src playground
-        ruff format --check src playground
+        ruff check src playground fuzz
+        ruff format --check src playground fuzz
     - name: Dependency licenses
       run: |
         pip install pip-licenses

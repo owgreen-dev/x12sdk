@@ -147,6 +147,15 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   Run against the code from before the 2026-12-06 fixes, it finds the lost
   segments, the dates quoted in messages and the CRLF crash on its own.
   `X12SDK_FUZZ_EXAMPLES=2000` runs it longer than the default.
+- **Coverage-guided fuzzing with Atheris, run by ClusterFuzzLite.**
+  - `fuzz/fuzz_x12.py` passes each input through the readers, `check()`, and
+    the 999 and TA1 builders. It treats as a crash any undocumented
+    exception, a set that reads but holds fewer segments than it was given,
+    or a 999 reply that does not read back.
+  - Every pull request is fuzzed for five minutes, and `main` for thirty once
+    a week. Both workflows are read-only.
+  - The seed corpus is replayed through the target in the normal test suite
+    (`src/tests/test_fuzz_target.py`), so the target can't silently break.
 
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).

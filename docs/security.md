@@ -53,6 +53,15 @@ why, rather than sending a traceback.
 | Choosing what is imported | The transaction set code (ST01) and version (GS08/ST03) pick the parser module. Both are checked against the sets the library supports before anything is imported. |
 | Oversized calls from an AI assistant | The MCP server reads at most 5,000,000 characters of X12 per call, and its generators make at most 2,000 claims, members or patients per call. Its tools never look at the file system, so they cannot say whether a path exists. |
 
+Two fuzzers look for what these checks miss:
+- `src/tests/test_fuzz_properties.py` uses Hypothesis to mutate files of every
+  type in the normal test suite.
+- `fuzz/fuzz_x12.py` is a coverage-guided Atheris target. ClusterFuzzLite
+  runs it on every pull request and weekly on `main`.
+
+Both treat any of these as a failure: an undocumented exception, lost
+segments, a file value in a message, or an unreadable 999 reply.
+
 The test suite checks each of these in `src/tests/test_untrusted_input.py`.
 It includes runs that replace every element of every segment with a marker,
 all at once and one element at a time, and assert that the marker never

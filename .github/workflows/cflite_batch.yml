@@ -1,0 +1,28 @@
+name: ClusterFuzzLite batch fuzzing
+
+# A longer weekly run of fuzz/fuzz_x12.py on main. Read-only; findings show
+# in the run's log and artifacts.
+on:
+  schedule:
+    - cron: "41 7 * * 0"
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  batch-fuzzing:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Build fuzzers
+      uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+      with:
+        language: python
+        sanitizer: address
+    - name: Run fuzzers
+      uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+      with:
+        github-token: ${{ secrets.GITHUB_TOKEN }}
+        fuzz-seconds: 1800
+        mode: batch
+        sanitizer: address
+        output-sarif: false
