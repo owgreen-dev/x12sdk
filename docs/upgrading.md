@@ -51,7 +51,9 @@ that x12sdk writes is the same as before.
 - A malformed file that made a parser fail with a bare `KeyError`,
   `TypeError`, `AttributeError` or `LookupError` now raises
   `X12ParseException`, which names the segment, the loop and the HL but not
-  the file's content, and keeps the original error as `__cause__`.
+  the file's content, and keeps the original error as `__cause__`. Since
+  3.3.0 that cause keeps its type and traceback but not its message, which
+  could quote the file.
 - A 276 service line with no TRN before it raises a `ValueError` naming SVC and
   TRN. Code that catches only `ValidationError` will not see it.
 - In a 271, a `DTP`, `REF` or `MSG` placed after `LE` breaks the segment order

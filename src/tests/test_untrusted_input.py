@@ -343,3 +343,24 @@ def test_mcp_rates_must_be_shares(rate):
         generate_claim_pair(claims=1, denial_rate=rate)
     with pytest.raises(ValueError, match="from 0 to 1"):
         generate_x12("837p", count=1, dependent_rate=rate)
+
+
+def test_a_parse_errors_cause_does_not_quote_the_file():
+    """The cause keeps its type but not a message that repeats file content."""
+    import traceback
+
+    from x12sdk.parsing import X12ParseException
+
+    marker = "ZZCAUSEMKZ"  # within HL02's twelve characters
+    text = generate_277(seed=1, patients=1)
+    # a subscriber naming no provider reaches the 277 parser's LookupError
+    changed = text.replace("HL*4*3*22", f"HL*4*{marker}*22", 1)
+    assert changed != text
+    with pytest.raises(X12ParseException) as caught:
+        with X12ModelReader(changed, allow_paths=False) as reader:
+            list(reader.models())
+    cause = caught.value.__cause__
+    assert cause is not None
+    assert marker not in str(cause)
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert marker not in rendered
