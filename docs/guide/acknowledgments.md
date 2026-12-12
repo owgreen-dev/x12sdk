@@ -75,6 +75,8 @@ Set-level and group-level problems get their own codes:
 | A transaction set x12sdk does not read | `IK5*R*1` |
 | An implementation version it does not know | `IK5*R*I6` |
 | Two sets with the same ST02 | `IK5*R*23` on both |
+| A control or invisible character in an element | `IK3` with `IK4` code `6` (invalid character); the value is not copied |
+| A segment with no identifier | `IK5*R*5` inside a set; the group is rejected when it is outside one |
 | No GE, GE02 differs from GS06, GE01 wrong | `AK9*R` with `AK905` 3, 4 or 5 |
 | A segment in the group but outside any set | `AK9*R`, with no set counted as accepted |
 | A segment the set's model has no place for | `IK3` with code `2` at its position |

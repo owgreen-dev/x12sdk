@@ -106,6 +106,31 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
+- **Hardening from the 2026-12-12 red-team run** (writer, validation, the 999
+  builder and the MCP server):
+  - **999 builder:** a segment with no identifier was dropped, so stray data
+    inside a set, between SE and GE or after IEA was acknowledged as
+    accepted (`IK5*A`, `AK9*A`, TA1 `000`); it is now reported. A group
+    labelled FA is skipped only when every set in it is an acknowledgment, so
+    claims hidden in one are acknowledged.
+  - **Hidden text:** data holding a control character or an invisible
+    formatting character (zero-width, bidirectional override, Unicode tag)
+    is refused by the readers and reported by the 999 as IK4 code 6. This
+    also stops such text reaching an AI assistant through the MCP tools.
+  - **Dates:** BPR16, PLB02, DTM02 and PLA dates, which have no format
+    qualifier, were never checked; neither were BGN03/BGN04 or GS04. They are
+    now. Two inherited 835 samples had BPR16 `20002316` and are corrected to
+    `20020316`.
+  - **Delimiters:** delimiters must be visible ASCII or the ASCII separator
+    controls 0x1C to 0x1F. NUL, TAB and non-ASCII characters are refused.
+  - **Writer:** values holding a line break, which the reader would refuse,
+    are refused, as are values of a type that can't be written as text
+    (bytes, tuples). Those used to be written as their repr, unchecked.
+    `IsaSegment` checks ISA10 and refuses ISA11/ISA16 values that clash with
+    the other delimiters. `IsaSegment.x12(custom_delimiters=...)` writes
+    those delimiters; it used to raise `IndexError`.
+  - **MCP:** `parse_x12` returns at most 2,000,000 characters of JSON; past
+    that it points to `list_claims`.
 - **A parse error's cause no longer repeats file content.** The original
   error kept as `X12ParseException.__cause__` could quote the file, for
   example a 277 subscriber's raw HL02 in `Service Provider ID ... not

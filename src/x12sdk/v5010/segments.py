@@ -7,6 +7,7 @@ and overriden as necessary to support a transaction's specific validation and us
 """
 
 import datetime
+import re
 from decimal import Decimal
 from enum import Enum
 from typing import (
@@ -292,6 +293,18 @@ class BgnSegment(X12Segment):
     transaction_type_code: Optional[str] = Field(None, min_length=2, max_length=2)
     action_code: ActionCode
     security_level_code: Optional[str] = Field(None, min_length=2, max_length=2)
+
+    _validate_creation_date = field_validator("transaction_set_creation_date")(
+        parse_x12_date
+    )
+
+    @field_validator("transaction_set_creation_time")
+    @classmethod
+    def _validate_creation_time(cls, value):
+        """BGN04 is HHMM, HHMMSS or HHMMSSD(D): four to eight ASCII digits."""
+        if isinstance(value, str) and not re.fullmatch(r"[0-9]{4,8}", value):
+            raise ValueError("invalid time: expected HHMM to HHMMSSDD in ASCII digits")
+        return value
 
 
 class BhtSegment(X12Segment):
@@ -2189,7 +2202,7 @@ class IsaSegment(X12Segment):
     interchange_receiver_qualifier: str = Field(min_length=2, max_length=2)
     interchange_receiver_id: str = Field(min_length=15, max_length=15)
     interchange_date: Union[str, datetime.datetime, datetime.date]
-    interchange_time: str
+    interchange_time: str = Field(pattern=r"^[0-9]{4}$")
     repetition_separator: str = Field(min_length=1, max_length=1)
     interchange_control_version_number: str = Field(min_length=5, max_length=5)
     interchange_control_number: str = Field(min_length=9, max_length=9)
@@ -2214,8 +2227,20 @@ class IsaSegment(X12Segment):
 
         :param custom_delimiters: Used when custom delimiters are required. Defaults to None.
         """
-        x12_string: str = super().x12()
         delimiters = custom_delimiters or X12Delimiters()
+        # ISA11 and ISA16 are written as they are, so each must differ from
+        # the other delimiters, or the interchange could not be read back.
+        others = (delimiters.element_separator, delimiters.segment_terminator)
+        if (
+            self.component_element_separator in others
+            or self.repetition_separator in others
+            or self.component_element_separator == self.repetition_separator
+        ):
+            raise ValueError(
+                "ISA11 and ISA16 must differ from each other and from the element "
+                "separator and segment terminator"
+            )
+        x12_string: str = super().x12(delimiters)
         segment_fields = x12_string.split(delimiters.element_separator)
 
         interchange_date = datetime.datetime.strptime(

@@ -109,6 +109,11 @@ def validate_date_field(
     """
     from x12sdk.v5010.segments import DtpSegment
 
+    # A segment with no format qualifier (BPR16, PLB02, DTM02, PLA) holds a
+    # plain date. Before 3.3.0 such a date was never checked at all.
+    if "date_time_period_format_qualifier" not in cls.model_fields:
+        return parse_x12_date(v)
+
     qualifier = info.data.get("date_time_period_format_qualifier")
 
     # the date field may be "optional" in which case the qualifier is not present

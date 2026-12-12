@@ -14,6 +14,7 @@ context manager, the mirror image of :class:`X12ModelReader`.
 import datetime
 import logging
 import os
+import re
 from io import StringIO, TextIOBase
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, TextIO, Tuple, Union
@@ -55,7 +56,13 @@ class X12SegmentReader:
     Buffer size is configured using the config/env variable X12_READER_BUFFER_SIZE (default = 1MB).
     """
 
-    def __init__(self, x12_input: str, *, allow_paths: bool = True) -> None:
+    def __init__(
+        self,
+        x12_input: str,
+        *,
+        allow_paths: bool = True,
+        _check_characters: bool = True,
+    ) -> None:
         """
         Initializes the X12SegmentReader with a x12 input.
         The x12 input may be a message payload or a path to a x12 file.
@@ -70,6 +77,9 @@ class X12SegmentReader:
 
         self._x12_input: str = x12_input
         self._allow_paths: bool = allow_paths
+        # The 999 builder reads without the character check, so it can reject
+        # the set the X12 way (IK4 code 6) instead of refusing the file.
+        self._check_characters: bool = _check_characters
 
         # set in __enter__
         self._buffer_size: Optional[int] = None
@@ -126,6 +136,7 @@ class X12SegmentReader:
 
         delimiters: Dict = self._parse_isa_segment()
         self.delimiters = X12Delimiters(**delimiters)
+        self._invisible = _invisible_characters(self.delimiters)
         self._refuse_data_repetition_separator()
 
         return self
@@ -202,13 +213,56 @@ class X12SegmentReader:
                         "a line break inside a segment: X12 data elements "
                         "cannot hold line breaks"
                     )
+                if self._check_characters and self._invisible.search(segment):
+                    raise X12ParseException(
+                        "a control or invisible formatting character inside a "
+                        "segment: X12 data can't hold one, and it could hide text "
+                        "from a reader (or an AI assistant)"
+                    )
                 segment_fields = segment.split(self.delimiters.element_separator)
                 yield (segment_fields[0].upper(), segment_fields)
+
+
+# C0 and C1 controls, DEL, zero-width and bidirectional formatting
+# characters, the byte order mark, and Unicode tag characters.
+_INVISIBLE = (
+    "\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2064"
+    "\u2066-\u2069\ufeff\U000e0000-\U000e007f"
+)
+
+
+def _invisible_characters(delimiters: X12Delimiters) -> "re.Pattern":
+    """
+    The characters a segment's data must not hold: controls and invisible
+    formatting, except those the interchange uses as delimiters (some senders
+    use the ASCII separator controls 0x1C to 0x1F).
+    """
+    allowed = {
+        delimiters.element_separator,
+        delimiters.component_separator,
+        delimiters.repetition_separator,
+    }
+    pattern = f"[{_INVISIBLE}]"
+    if allowed & set(map(chr, range(0x20))):
+        excluded = "".join(re.escape(c) for c in allowed)
+        pattern = f"(?![{excluded}])[{_INVISIBLE}]"
+    return re.compile(pattern)
 
 
 def _field(segment_fields: List[str], index: int) -> str:
     """An element of a control segment, or "" when the segment is too short."""
     return segment_fields[index].strip() if len(segment_fields) > index else ""
+
+
+def _is_date(value: str) -> bool:
+    """A real CCYYMMDD date in ASCII digits."""
+    if not re.fullmatch(r"[0-9]{8}", value):
+        return False
+    try:
+        datetime.datetime.strptime(value, "%Y%m%d")
+    except ValueError:
+        return False
+    return True
 
 
 class _EnvelopeCheck:
@@ -272,6 +326,8 @@ class _EnvelopeCheck:
             if self.in_group:
                 self._refuse("a GS segment comes before the previous GE")
             self.in_group = True
+            if not _is_date(_field(segment_fields, 4)):
+                self._refuse("GS04 is not a date (CCYYMMDD)")
             self.gs_control = _field(segment_fields, 6)
             self.group_controls = set()
             self.groups += 1

@@ -120,6 +120,33 @@ class X12Delimiters(BaseModel):
             character = getattr(self, name)
             if character.isalnum() or character == " ":
                 raise ValueError(f"the {name} must not be a letter, digit or space")
+        # Delimiters must be ASCII and not NUL or whitespace: such characters
+        # are invisible or ambiguous in data (TAB, U+3000, NUL). The ASCII
+        # separator controls 0x1C to 0x1F stay allowed; some senders use them.
+        for name in (
+            "element_separator",
+            "repetition_separator",
+            "segment_terminator",
+            "component_separator",
+        ):
+            character = getattr(self, name)
+            if character in ("\r", "\n") and name == "segment_terminator":
+                continue
+            if (
+                not character.isascii()
+                or character == "\x00"
+                # Python counts 0x1C to 0x1F as whitespace; they are allowed
+                or (
+                    character.isspace()
+                    and character not in ("\r", "\n")
+                    and not "\x1c" <= character <= "\x1f"
+                )
+                or character == "\x7f"
+            ):
+                raise ValueError(
+                    f"the {name} must be a visible ASCII character or an ASCII "
+                    "separator control (0x1C to 0x1F)"
+                )
         # Line breaks between segments are layout, which the reader removes,
         # so only the segment terminator may be one.
         for name in (
@@ -311,9 +338,13 @@ class X12Segment(abc.ABC, BaseModel):
         """
         if not isinstance(value, str) or field_name in self.x12_delimiter_fields:
             return
+        # A line break is never data: the reader removes it between segments
+        # and refuses it inside one, so a value holding one can't be read back.
         if (
             delimiters.segment_terminator in value
             or delimiters.element_separator in value
+            or "\r" in value
+            or "\n" in value
             or (
                 every
                 and (
@@ -324,9 +355,10 @@ class X12Segment(abc.ABC, BaseModel):
         ):
             raise ValueError(
                 f"{type(self).__name__}.{field_name} contains an X12 delimiter "
-                "character; values must not contain the segment terminator or "
-                "element separator (nor, in composite or repeating elements, the "
-                "component or repetition separator)"
+                "character or a line break; values must not contain the segment "
+                "terminator, the element separator or a line break (nor, in "
+                "composite or repeating elements, the component or repetition "
+                "separator)"
             )
 
     def x12(self, custom_delimiters: X12Delimiters = None) -> str:
@@ -361,8 +393,15 @@ class X12Segment(abc.ABC, BaseModel):
                 x12_values.append(format(v, "f"))
             elif v is None:
                 x12_values.append("")
-            else:
+            elif isinstance(v, (int, float)) and not isinstance(v, bool):
                 x12_values.append(str(v))
+            else:
+                # bytes, tuples, sets and other objects assigned after
+                # validation would be written as their repr, unchecked
+                raise ValueError(
+                    f"{type(self).__name__}.{k} holds a {type(v).__name__}, "
+                    "which can't be written as an X12 element"
+                )
 
         x12_str = delimiters.element_separator.join(x12_values).rstrip(
             delimiters.element_separator
