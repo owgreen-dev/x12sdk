@@ -131,8 +131,9 @@ class X12SegmentReader:
         """
         if self._allow_paths and is_x12_file(self._x12_input):
             self._x12_stream = open(self._x12_input, "r")
-        elif is_x12_data(self._x12_input):
-            self._x12_stream = StringIO(self._x12_input)
+        elif isinstance(self._x12_input, str) and is_x12_data(self._x12_input.lstrip()):
+            # as check() does: whitespace before the ISA is not part of the message
+            self._x12_stream = StringIO(self._x12_input.lstrip())
         elif not self._allow_paths:
             raise ValueError(
                 "expected X12 text beginning with ISA; file paths are not read "

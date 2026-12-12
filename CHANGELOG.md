@@ -124,6 +124,11 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
+- **Readers accept X12 text that starts with whitespace.** Blank lines, spaces
+  or tabs before the `ISA` made `X12SegmentReader` and `X12ModelReader` raise
+  `ValueError`, although `check` accepted the same text. That text is now read,
+  also by everything built on the readers, such as `acknowledge_999` and
+  `acknowledge_ta1`. A file that starts with whitespace is still not read.
 - **Hardening from the 2026-12-12 red-team run** (writer, validation, the 999
   builder and the MCP server):
   - **999 builder:** a segment with no identifier was dropped, so stray data
