@@ -83,6 +83,10 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
     separator. With a newline as ISA16, `HC:71046` read as `HC71046`.
   - A trailing newline that falls in its own read chunk is read instead of
     refused.
+  - In a 5010 interchange the repetition separator (ISA11) can no longer be a
+    letter, digit or space. With ISA11 `0`, EQ01 `30` read as `3` plus an
+    empty repeat while the file still checked valid. A 4010 interchange's
+    `U` in that position is a standards identifier and is still read.
   - Two upstream samples were corrected: `tertiary-payment.835` had
     `SVC*HC*24599.00` for `SVC*HC:24599`, and
     `subscriber-health-benefit-check-error.271` had SE02 4323 for ST02 4321.

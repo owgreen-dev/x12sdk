@@ -200,3 +200,31 @@ def test_trailing_newline_in_its_own_chunk_is_read(monkeypatch):
     monkeypatch.setattr(config, "x12_reader_buffer_size", len(text))
     assert len(read_all(text + "\n")) == 1
     assert len(read_all(text + "\r\n\r\n")) == 1
+
+
+# --- ISA11 (found by the 2026-12-12 red-team run) ------------------------------
+
+
+@pytest.mark.parametrize("character", ["0", "A", " "])
+def test_5010_repetition_separator_must_not_be_data(character):
+    text = generate.generate_270(seed=1, members=1)
+    assert text[82] == "^"  # ISA11, the repetition separator
+    changed = text[:82] + character + text[83:]
+    with pytest.raises(ValueError, match="ISA11"):
+        read_all(changed)
+    assert not check(changed, allow_paths=False).valid
+
+
+def test_4010_standards_identifier_u_is_still_read():
+    import os
+
+    from .support import resources_directory
+
+    folder = os.path.join(resources_directory, "837_004010X098A1")
+    name = sorted(os.listdir(folder))[0]
+    with open(os.path.join(folder, name)) as f:
+        text = f.read()
+    # ISA11 U and ISA12 00401, as a 4010 interchange carries them
+    assert text[84:89] in ("00401", "00501")
+    with_u = text[:82] + "U*00401" + text[89:]
+    assert read_all(with_u)

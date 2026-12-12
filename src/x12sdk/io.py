@@ -126,8 +126,31 @@ class X12SegmentReader:
 
         delimiters: Dict = self._parse_isa_segment()
         self.delimiters = X12Delimiters(**delimiters)
+        self._refuse_data_repetition_separator()
 
         return self
+
+    def _refuse_data_repetition_separator(self) -> None:
+        """
+        From version 00501 ISA11 is the repetition separator, so like the
+        other delimiters it must not be a letter, digit or space: one would
+        split ordinary values (EQ01 30 read as 3 and an empty repeat). In 4010
+        ISA11 is the standards identifier, usually U, which is not a delimiter.
+        """
+        self._x12_stream.seek(0)
+        isa = self._x12_stream.read(IsaDelimiters.SEGMENT_LENGTH)
+        fields = isa.split(self.delimiters.element_separator)
+        version = fields[12] if len(fields) > 12 else ""
+        repetition = self.delimiters.repetition_separator
+        if (
+            version.isdigit()
+            and version >= "00501"
+            and (repetition.isalnum() or repetition.isspace())
+        ):
+            raise ValueError(
+                "the repetition separator (ISA11) must not be a letter, digit "
+                "or space in version 00501 and later"
+            )
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:
         """
