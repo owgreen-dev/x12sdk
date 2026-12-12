@@ -391,7 +391,16 @@ class X12Parser(ABC):
                     f"current HL: {hl_text}. "
                     f"Original error: {type(e).__name__} (see __cause__)"
                 )
-                raise X12ParseException(msg) from e
+                # The cause keeps its type and traceback, but not its message,
+                # which can quote the file (LookupError: "Service Provider ID
+                # <HL02> not found") and would reach any logged traceback.
+                withheld = "(message withheld: it may quote file content)"
+                try:
+                    cause = type(e)(withheld)
+                except Exception:  # an exception type that takes other arguments
+                    cause = LookupError(f"{type(e).__name__}: {withheld}")
+                cause.__traceback__ = e.__traceback__
+                raise X12ParseException(msg) from cause
 
         segment_key = f"{segment_name.lower()}_segment"
 

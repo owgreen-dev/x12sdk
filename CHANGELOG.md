@@ -102,6 +102,13 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
+- **A parse error's cause no longer repeats file content.** The original
+  error kept as `X12ParseException.__cause__` could quote the file, for
+  example a 277 subscriber's raw HL02 in `Service Provider ID ... not
+  found`, and every logged traceback printed it. The cause keeps its type and
+  traceback, but its message is withheld. The security page now says that a
+  pydantic `ValidationError`'s `errors()` and `json()` include the input by
+  default, and how to log without it. Found by the red-team harness.
 - **The 999 and TA1 builders resist hostile envelopes.**
   - A group holding segments outside any transaction set is rejected (AK9 R,
     none accepted) instead of accepted.

@@ -39,12 +39,19 @@ response with {func}`~x12sdk.validation.check` or
 {func}`~x12sdk.validation.problems`, which report where a file breaks and
 why, rather than sending a traceback.
 
+**Log the message, not the error's details.** A pydantic `ValidationError`
+hides the input in its text (`str(error)`), but `error.errors()` and
+`error.json()` include the input of each failing field by default, and for
+a rule on the whole transaction that is the whole transaction. Log
+`str(error)`, use `check()` and its `problems`, or call
+`error.errors(include_input=False)`.
+
 ## What x12sdk does for you
 
 | Risk | Protection |
 |---|---|
 | Reading files named in the input | `allow_paths=False`, above. With paths allowed, only regular files are opened, never a named pipe or device, which could block forever. |
-| PHI in error messages and logs | Validation errors never quote the rejected value: not a date, an amount or free text. A code is shown only when it looks like an X12 code, and an HL number only when it is a plain number. `X12ParseException` names the segment, loop and HL but not the file's content. A segment the parser does not know is logged by name only when the name looks like a segment identifier. |
+| PHI in error messages and logs | Validation errors never quote the rejected value in their text: not a date, an amount or free text (their `errors()` and `json()` do include it; see above). A code is shown only when it looks like an X12 code, and an HL number only when it is a plain number. `X12ParseException` names the segment, loop and HL but not the file's content. A segment the parser does not know is logged by name only when the name looks like a segment identifier. |
 | Injection when writing X12 | Writing refuses any value that contains the segment terminator or element separator, which would otherwise end the element early and let the rest be read as new elements or segments. Composite and repeating elements also refuse the component and repetition separators. The error names the field, not the value. |
 | Data lost without a word | A transaction set whose loops cannot hold every segment it was given is refused, so a missing HL segment cannot move one patient's claims under another, and a repeated name segment cannot replace the first. The reader also refuses a set with no SE, a segment outside any set or after the IEA, an SE02 that differs from ST02, a repeated ST02 in a group, a line break inside a segment, and GE/IEA counts or control numbers that do not match. An 835 must balance at the line, claim and payment level, so a service line moved to another claim or a dropped claim is refused. The 999 builder names each segment the model would lose (IK3 code 2). Tested in `src/tests/test_lost_segments.py`. |
 | Formulas in CSV output | `write_csv`, `x12sdk-table` and the playground prefix text that a spreadsheet would run as a formula. See [Tables](guide/tables.md). |
