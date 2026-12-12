@@ -34,8 +34,21 @@ rules those models carry are enforced as it is, for example:
 
 - a required segment is missing;
 - a code value is not one the guide allows;
-- a claim's total does not match its service lines;
-- the transaction's segment count (SE01) is wrong;
+- a claim's total does not match its service lines (837: CLM02 is the sum of
+  the line charges);
+- an 835 does not balance:
+  - a service line's charge less its adjustments is not its payment;
+  - a claim's line payments less its claim-level adjustments are not the
+    claim payment;
+  - the total paid (BPR02) is not the claim payments less the provider
+    adjustments (PLB);
+- the transaction's segment count (SE01) is wrong, or SE02 is not ST02;
+- the envelope does not hold together:
+  - a set has no SE, or two sets in a group share an ST02;
+  - GE or IEA counts or control numbers are wrong;
+  - something comes after the IEA;
+- a segment can't be placed where it is (for example a service line after
+  the 835's PLB), so the set would lose it;
 - the hierarchy's parent ids do not line up.
 
 These are the structural and arithmetic rules of the implementation guide,

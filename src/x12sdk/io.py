@@ -164,14 +164,21 @@ class X12SegmentReader:
                 buffer += next_character
 
             # Line breaks between segments are layout, not data: CRLF and LF
-            # are both removed, except a character that is itself the segment
-            # terminator (some senders end segments with a newline).
-            for line_break in ("\r", "\n"):
-                if line_break != self.delimiters.segment_terminator:
-                    buffer = buffer.replace(line_break, "")
-            buffer = buffer.rstrip(self.delimiters.segment_terminator)
-
-            for segment in buffer.split(self.delimiters.segment_terminator):
+            # around a segment are removed, except a character that is itself
+            # the segment terminator (some senders end segments with a
+            # newline). A line break inside a segment would change a value if
+            # removed, so it is refused instead.
+            terminator = self.delimiters.segment_terminator
+            layout = "".join(c for c in ("\r", "\n") if c != terminator)
+            for segment in buffer.split(terminator):
+                segment = segment.strip(layout)
+                if not segment:
+                    continue
+                if any(c in segment for c in layout):
+                    raise X12ParseException(
+                        "a line break inside a segment: X12 data elements "
+                        "cannot hold line breaks"
+                    )
                 segment_fields = segment.split(self.delimiters.element_separator)
                 yield (segment_fields[0].upper(), segment_fields)
 
@@ -193,6 +200,9 @@ class _EnvelopeCheck:
       next ST, GE or IEA);
     - an ST, GE, IEA or the end of input while a transaction set is still
       open (its SE never came, so the set would be dropped);
+    - anything after the IEA, outside any interchange;
+    - an SE02 that is not the set's ST02, and two sets in one group with the
+      same ST02;
     - a GS before the previous group's GE, or an ISA before the previous IEA;
     - a GE whose count (GE01) is not the number of sets in the group, or
       whose control number (GE02) is not the group's GS06;
@@ -208,8 +218,11 @@ class _EnvelopeCheck:
         self.in_interchange = False
         self.in_group = False
         self.open_set = False
+        self.seen_isa = False
         self.isa_control = ""
         self.gs_control = ""
+        self.st_control = ""
+        self.group_controls: set = set()
         self.groups = 0
         self.sets = 0
 
@@ -219,9 +232,14 @@ class _EnvelopeCheck:
 
     def see(self, segment_name: str, segment_fields: List[str]) -> None:
         """Checks one segment against the envelope state, before it is parsed."""
+        if self.seen_isa and not self.in_interchange and segment_name != "ISA":
+            self._refuse(
+                "a segment comes after the interchange's IEA, outside any interchange"
+            )
         if segment_name == X12SegmentName.ISA:
             if self.in_interchange:
                 self._refuse("an ISA segment comes before the previous IEA")
+            self.seen_isa = True
             self.in_interchange = True
             self.isa_control = _field(segment_fields, 13)
             self.groups = 0
@@ -232,6 +250,7 @@ class _EnvelopeCheck:
                 self._refuse("a GS segment comes before the previous GE")
             self.in_group = True
             self.gs_control = _field(segment_fields, 6)
+            self.group_controls = set()
             self.groups += 1
             self.sets = 0
         elif segment_name == X12SegmentName.GE:
@@ -272,7 +291,17 @@ class _EnvelopeCheck:
                     "an ST segment comes before the previous set's SE, so that "
                     "set would be lost"
                 )
+            self.st_control = _field(segment_fields, 2)
+            if self.st_control in self.group_controls:
+                self._refuse(
+                    "two transaction sets in one group have the same control "
+                    "number (ST02)"
+                )
+            self.group_controls.add(self.st_control)
             self.open_set = True
+        elif segment_name == "SE" and self.open_set:
+            if _field(segment_fields, 2) != self.st_control:
+                self._refuse("SE02 does not match the set's ST02")
         elif not self.open_set:
             self._refuse("a segment comes outside any transaction set (ST to SE)")
 

@@ -60,6 +60,32 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - GE01/IEA01 counts, or GE02/IEA02 control numbers, that do not match.
   `acknowledge_999` reports each segment a set would lose as an IK3 with
   code 2, and no longer accepts such a set.
+- **The 835 balances, and more envelope problems are refused**
+  ([GHSA-234j-8gcp-9rp3](https://github.com/owgreen-dev/x12sdk/security/advisories/GHSA-234j-8gcp-9rp3);
+  found by the red-team harness).
+  - A remittance can no longer pass while a fully paid service line sits
+    under another patient's claim, or while a paid claim has been removed.
+    The 835 now balances each service line (SVC02 less its CAS is SVC03),
+    each claim against its lines (the line payments less claim-level CAS are
+    CLP04), and the payment total (BPR02 is the claim payments less PLB;
+    not checked for a BPR01 `H` notification). The validation guide already
+    listed the line check, but it was not enforced.
+  - A claim segment after PLB (LX, CLP or SVC) is refused. Until now it was
+    attached to the last claim.
+  - The reader refuses:
+    - anything after the IEA;
+    - an SE02 that differs from ST02;
+    - two sets with the same ST02 in one group (check() accepted these,
+      although the library's own 999 rejects them);
+    - a line break inside a segment. It used to be removed, which changed
+      the value: `DOE\nJANE` became `DOEJANE`.
+  - A line break can no longer be the element, component or repetition
+    separator. With a newline as ISA16, `HC:71046` read as `HC71046`.
+  - A trailing newline that falls in its own read chunk is read instead of
+    refused.
+  - Two upstream samples were corrected: `tertiary-payment.835` had
+    `SVC*HC*24599.00` for `SVC*HC:24599`, and
+    `subscriber-health-benefit-check-error.271` had SE02 4323 for ST02 4321.
 - **Error messages no longer quote values from the file.** A bad date
   (`Invalid date value 19841399`), the HL numbers of a broken hierarchy, the
   amounts of a claim that does not balance, and codes the parser could not

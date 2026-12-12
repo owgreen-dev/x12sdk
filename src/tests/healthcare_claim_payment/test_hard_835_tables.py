@@ -29,11 +29,11 @@ def test_amounts_stay_exact_decimals_and_sum_without_error():
 
 
 def test_a_reversal_row_keeps_negative_amounts():
-    cas = ["CAS*CO*45*-20.00", "CAS*PR*1*-30.00"]
-    lines = [["SVC*HC:99213*-150.00*-100.00"]]
+    # the reversal's adjustments sit on its line, so the line balances too
+    lines = [["SVC*HC:99213*-150.00*-100.00", "CAS*CO*45*-20.00", "CAS*PR*1*-30.00"]]
     text = remittance(
         "-100.00",
-        [claim("-150.00", "-100.00", "-30.00", cas=cas, lines=lines, status="22")],
+        [claim("-150.00", "-100.00", "-30.00", lines=lines, status="22")],
     )
     (row,) = read_lines(text)
     assert row["payment_amount"] == Decimal("-100.00")
@@ -136,8 +136,9 @@ def test_a_claim_with_lines_is_not_double_counted_by_the_lineless_merge():
     """
     cas = ["CAS*CO*45*20.00", "CAS*PR*1*30.00"]
     lines = [
-        ["SVC*HC:99213*100.00*67.00", "CAS*CO*45*5.00", "CAS*PR*1*3.00"],
-        ["SVC*HC:99214*100.00*67.00", "CAS*CO*45*5.00", "CAS*PR*1*3.00"],
+        # each line: 100 less 8 is 92; the claim: 184 less the claim-level 50
+        ["SVC*HC:99213*100.00*92.00", "CAS*CO*45*5.00", "CAS*PR*1*3.00"],
+        ["SVC*HC:99214*100.00*92.00", "CAS*CO*45*5.00", "CAS*PR*1*3.00"],
     ]
     text = remittance(
         "134.00", [claim("200.00", "134.00", "36.00", cas=cas, lines=lines)]

@@ -103,6 +103,11 @@ def set_claim_payment_line_item_loop(
     :param context: The X12Parsing context which contains the current loop and transaction record.
     :param segment_data: The current segment data
     """
+    if context.loop_name == TransactionLoops.FOOTER:
+        # After PLB the claims are over: a claim segment here is out of order.
+        # Left in the footer, which has no place for it, so the set is refused
+        # instead of the segment being attached to the last claim.
+        return
     if TransactionLoops.CLAIM_PAYMENT_LINE_ITEM not in context.transaction_data:
         context.transaction_data[TransactionLoops.CLAIM_PAYMENT_LINE_ITEM] = [{}]
     else:
@@ -122,6 +127,11 @@ def set_claim_payment_information_loop(
     :param context: The X12Parsing context which contains the current loop and transaction record.
     :param segment_data: The current segment data
     """
+    if context.loop_name == TransactionLoops.FOOTER:
+        # After PLB the claims are over: a claim segment here is out of order.
+        # Left in the footer, which has no place for it, so the set is refused
+        # instead of the segment being attached to the last claim.
+        return
     claim_payment_line = _get_claim_payment_line(context)
 
     if TransactionLoops.CLAIM_PAYMENT_INFORMATION not in claim_payment_line:
@@ -150,6 +160,11 @@ def set_service_payment_information_loop(
     """
     Sets the service payment information loop
     """
+    if context.loop_name == TransactionLoops.FOOTER:
+        # After PLB the claims are over: a claim segment here is out of order.
+        # Left in the footer, which has no place for it, so the set is refused
+        # instead of the segment being attached to the last claim.
+        return
     claim_payment_information = _get_claim_payment_information(context)
 
     if TransactionLoops.SERVICE_PAYMENT_INFORMATION not in claim_payment_information:

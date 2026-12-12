@@ -264,7 +264,9 @@ def test_a_parse_error_does_not_quote_the_file(kind):
         except X12ParseException as error:
             raised += 1
             assert _MARK not in str(error)
-            assert error.__cause__ is not None
+            # a loop-placement error keeps its cause; an envelope error has none
+            if not str(error).startswith("envelope:"):
+                assert error.__cause__ is not None
         except (ValidationError, ValueError):
             pass
     if kind == "271":

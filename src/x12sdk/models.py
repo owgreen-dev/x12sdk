@@ -120,6 +120,15 @@ class X12Delimiters(BaseModel):
             character = getattr(self, name)
             if character.isalnum() or character == " ":
                 raise ValueError(f"the {name} must not be a letter, digit or space")
+        # Line breaks between segments are layout, which the reader removes,
+        # so only the segment terminator may be one.
+        for name in (
+            "element_separator",
+            "component_separator",
+            "repetition_separator",
+        ):
+            if getattr(self, name) in ("\r", "\n"):
+                raise ValueError(f"the {name} must not be a line break")
         return self
 
 

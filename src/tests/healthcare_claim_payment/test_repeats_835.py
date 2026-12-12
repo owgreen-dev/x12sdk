@@ -73,23 +73,23 @@ SVC = "SVC*HC:99211*100.00*80.00"
 
 
 def test_one_plb_control():
-    m = roundtrip(build("75.00", [claim(1)], [PLB1]))
+    m = roundtrip(build("85.00", [claim(1)], [PLB1]))  # 80 less -5
     assert m.footer.plb_segment is not None
 
 
 def test_one_plb_six_pairs_control():
     plb = "PLB*1234567893*20261231" + "".join(f"*CV:A{i}*1.0{i}" for i in range(1, 7))
-    roundtrip(build("80.00", [claim(1)], [plb]))
+    roundtrip(build("73.79", [claim(1)], [plb]))  # 80 less 6.21
 
 
 def test_two_plb_segments():
-    m = roundtrip(build("78.00", [claim(1)], [PLB1, PLB2]))
+    m = roundtrip(build("82.00", [claim(1)], [PLB1, PLB2]))  # 80 less -2
     assert len(m.footer.plb_segment) == 2
 
 
 def test_three_plb_segments():
     plb3 = "PLB*1234567893*20261231*WO:QRS*1.00"
-    m = roundtrip(build("79.00", [claim(1)], [PLB1, PLB2, plb3]))
+    m = roundtrip(build("81.00", [claim(1)], [PLB1, PLB2, plb3]))  # 80 less -1
     assert len(m.footer.plb_segment) == 3
 
 
@@ -113,19 +113,22 @@ def test_several_headers():
 
 
 def test_several_service_lines():
-    cas = ["CAS*CO*45*10.00"]
-    line = lambda d: [SVC, f"DTM*472*202601{d:02d}"]  # noqa: E731
     blk = [
-        "CLP*C1*1*100.00*80.00**12*ICN1",
+        "CLP*C1*1*300.00*280.00**12*ICN1",
         "CAS*CO*45*10.00",
         "NM1*QC*1*DOE*JANE****MI*M001",
-        *line(1),
-        *cas,
-        *line(2),
-        *line(3),
+        "SVC*HC:99211*100.00*90.00",
+        "DTM*472*20260101",
+        "CAS*CO*45*10.00",
+        "SVC*HC:99211*100.00*100.00",
+        "DTM*472*20260102",
+        "SVC*HC:99211*100.00*100.00",
+        "DTM*472*20260103",
     ]
-    # the balance counts claim and line adjustments together: 10 + 10 = 20
-    m = roundtrip(build("80.00", [blk]))
+    # every balance holds: lines 100 - 10 = 90 and 100; claim 300 - 280 is
+    # the claim and line adjustments 10 + 10; lines paid 290 less the claim
+    # adjustment 10 is 280
+    m = roundtrip(build("280.00", [blk]))
     assert len(m.loop_2000[0].loop_2100[0].loop_2110) == 3
 
 
@@ -135,7 +138,9 @@ def test_cas_six_triples_at_claim_and_line_level():
         "CLP*C1*1*100.00*88.00**12*ICN1",
         f"CAS*CO{triple}",
         "NM1*QC*1*DOE*JANE****MI*M001",
-        SVC,
+        # line 100 less its six 1.00 adjustments is 94; claim 94 less the six
+        # claim-level 1.00 adjustments is 88
+        "SVC*HC:99211*100.00*94.00",
         f"CAS*PR{triple}",
     ]
     m = roundtrip(build("88.00", [blk]))

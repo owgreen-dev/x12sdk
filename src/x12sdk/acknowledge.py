@@ -121,7 +121,11 @@ class _Interchange:
 def _read(source: str, allow_paths: bool) -> _Interchange:
     """Splits an interchange into its groups and transaction sets."""
     with X12SegmentReader(source, allow_paths=allow_paths) as reader:
-        segments = [(name, fields) for name, fields in reader.segments() if name]
+        try:
+            segments = [(name, fields) for name, fields in reader.segments() if name]
+        except X12ParseException as error:
+            # unreadable below the envelope (a line break inside a segment)
+            raise ValueError(f"not a readable X12 interchange: {error}") from error
         delimiters = reader.delimiters
     if not segments or segments[0][0] != "ISA":
         raise ValueError("not an X12 interchange: X12 begins with an ISA segment")

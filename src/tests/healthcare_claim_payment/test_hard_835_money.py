@@ -5,8 +5,9 @@ Monetary amounts in the 835 keep their exact value and sign through parse and
 serialise, the claim balance is exact, and the optional provider-level
 adjustment segment and zero amounts are accepted as the rules allow.
 
-Items that depend on a design decision (a payment total checked against the
-claims, service lines checked against their claim) are not asserted here.
+Since 3.3.0 the 835 also balances its service lines (SVC02 less CAS is
+SVC03), each claim against its lines, and the payment total (BPR02 is the
+claim payments less PLB); the samples here are built to balance.
 """
 
 import json
@@ -25,16 +26,26 @@ GOOD_FORMS = [".5", "1.", "-.5", "0", "007", "-1"]
 
 
 def _with_amount(field: str, amount: str) -> str:
-    """A remittance whose BPR02, CLP03/04, SVC02/03 or PLB04 is `amount`."""
+    """
+    A balanced remittance whose BPR02, CLP03/04, SVC02/03 or PLB04 is
+    `amount`; the other amounts are chosen so every balance holds.
+    """
     if field == "bpr":
-        return remittance(amount, [claim("5", "5")])
+        return remittance(amount, [claim(amount, amount)])
     if field == "clp":
-        return remittance("5", [claim(amount, amount)])
+        return remittance(None, [claim(amount, amount)])
     if field == "svc":
         line = [f"SVC*HC:99213*{amount}*{amount}"]
-        return remittance("5", [claim("5", "5", lines=[line])])
+        return remittance(None, [claim(amount, amount, lines=[line])])
     footer = [f"PLB*1234567893*20261231*WO:ABC*{amount}"]
-    return remittance("5", [claim("5", "5")], footer=footer)
+    return remittance(None, [claim("5", "5")], footer=footer)
+
+
+def _negated(amount: str) -> str:
+    """The amount with the opposite sign, written as plainly as it came."""
+    if Decimal(amount) == 0:
+        return amount
+    return amount[1:] if amount.startswith("-") else "-" + amount
 
 
 FIELDS = ["bpr", "clp", "svc", "plb"]
@@ -63,13 +74,12 @@ def test_every_amount_field_keeps_its_text_and_value(amount):
     and a provider-level adjustment alike. No amount passes through a float.
     """
     line = [f"SVC*HC:99213*{amount}*{amount}"]
+    # the second adjustment cancels the first, so BPR02 balances at `amount`
     text = remittance(
         amount,
         [claim(amount, amount, lines=[line])],
-        footer=[f"PLB*1234567893*20261231*WO:ABC*{amount}"],
+        footer=[f"PLB*1234567893*20261231*WO:ABC*{amount}*WO:DEF*{_negated(amount)}"],
     )
-    # the payment is claims less the provider adjustment; the library does not
-    # check that, so the sample need not balance across segments
     model = parse(text)
     expected = Decimal(amount)
     assert model.header.bpr_segment.total_actual_provider_payment_amount == expected
@@ -171,7 +181,7 @@ def test_a_reversal_with_negative_amounts_balances_and_round_trips():
 
 def test_a_negative_provider_adjustment_keeps_its_sign():
     footer = ["PLB*1234567893*20261231*L6*-10.50*WO:ABC*25.00"]
-    model = parse(remittance("100.00", [claim("100.00", "100.00")], footer=footer))
+    model = parse(remittance("85.50", [claim("100.00", "100.00")], footer=footer))
     x12 = model.x12(use_new_lines=False)
     assert segment(x12, "PLB")[3:7] == ["L6", "-10.50", "WO:ABC", "25.00"]
 
@@ -313,7 +323,7 @@ def test_whitespace_padded_amounts_keep_parsing(amount):
     Failing-first on the current fixer code: its pattern is applied to the
     unstripped text and refuses the padding.
     """
-    model = parse(remittance(amount, [claim("5", "5")]))
+    model = parse(remittance(amount, [claim(amount.strip(), amount.strip())]))
     got = model.header.bpr_segment.total_actual_provider_payment_amount
     assert got == Decimal(amount.strip())
 

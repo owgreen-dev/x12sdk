@@ -120,6 +120,36 @@ class Loop2110(X12SegmentGroup):
         None, min_length=0, max_length=99
     )
 
+    @model_validator(mode="after")
+    def validate_line_balance(self):
+        """
+        Service line balancing: the line's charge (SVC02) minus its
+        adjustments (CAS) is its payment (SVC03).
+        """
+        svc = self.svc_segment
+        if svc.line_item_provider_payment_amount is None:
+            return self
+        if (
+            svc.line_item_charge_amount - _adjustments(self.cas_segment)
+            != svc.line_item_provider_payment_amount
+        ):
+            raise ValueError(
+                "Unable to balance the service line: the charge (SVC02) minus "
+                "the adjustments (CAS) does not equal the payment (SVC03)"
+            )
+        return self
+
+
+def _adjustments(cas_segments) -> Decimal:
+    """The sum of every adjustment amount in a list of CAS segments."""
+    total = Decimal("0.0")
+    for adjustment in cas_segments or []:
+        data = adjustment.model_dump()
+        for i in range(1, 7):
+            amount = data.get(f"monetary_amount_{i}")
+            total += amount if amount else Decimal("0.0")
+    return total
+
 
 class Loop2100(X12SegmentGroup):
     """
@@ -165,30 +195,35 @@ class Loop2100(X12SegmentGroup):
             return self
         charge_amount = clp_segment.total_claim_charge_amount
         payment_amount = clp_segment.claim_payment_amount
-        adjustment_amount = Decimal("0.0")
 
         # `or []` rather than a get() default: the key is always present, set
         # to None, on a model built in Python. Only the parser pre-seeds a list.
-        cas_segments = values.get("cas_segment") or []
-        for adjustment in cas_segments:
-            adjustment_data = adjustment.model_dump()
-            for i in range(1, 7, 1):
-                amount = adjustment_data.get(f"monetary_amount_{i}")
-                adjustment_amount += amount if amount else Decimal("0.0")
+        claim_adjustments = _adjustments(values.get("cas_segment"))
+        lines = values.get("loop_2110") or []
+        line_adjustments = sum(
+            (_adjustments(line.cas_segment) for line in lines), Decimal("0.0")
+        )
 
-        loop_2110 = values.get("loop_2110") or []
-        for service_payment in loop_2110:
-            adjustments = service_payment.cas_segment or []
-            for adjustment in adjustments:
-                adjustment_data = adjustment.model_dump()
-                for i in range(1, 7, 1):
-                    amount = adjustment_data.get(f"monetary_amount_{i}")
-                    adjustment_amount += amount if amount else Decimal("0.0")
-
-        if charge_amount - payment_amount != adjustment_amount:
+        if charge_amount - payment_amount != claim_adjustments + line_adjustments:
             raise ValueError(
                 "Unable to balance the claim: the charge amount minus the paid amount does not equal the adjustments"
             )
+
+        # Claim balancing against its lines: the line payments (SVC03) less
+        # the claim-level adjustments are the claim payment (CLP04). Without
+        # this a fully paid line could be moved to another claim unnoticed.
+        paid_lines = [
+            line.svc_segment.line_item_provider_payment_amount
+            for line in lines
+            if line.svc_segment.line_item_provider_payment_amount is not None
+        ]
+        if lines and len(paid_lines) == len(lines):
+            if sum(paid_lines, Decimal("0.0")) - claim_adjustments != payment_amount:
+                raise ValueError(
+                    "Unable to balance the claim against its service lines: the "
+                    "line payments (SVC03) less the claim adjustments do not equal "
+                    "the claim payment (CLP04)"
+                )
 
         return self
 

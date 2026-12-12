@@ -7,6 +7,7 @@ and transaction envelope and computes the SE segment count, so a test lists
 only the segments it is about.
 """
 
+from decimal import Decimal
 from typing import List, Optional, Sequence
 
 from x12sdk.io import X12ModelReader
@@ -55,12 +56,37 @@ def claim(
     return out
 
 
+def balanced_payment(
+    claims: Sequence[Sequence[str]], footer: Sequence[str] = ()
+) -> str:
+    """
+    The BPR02 that balances the transaction: the claim payments (CLP04) less
+    the provider adjustments (PLB04, 06, ...), as the 835 requires.
+    """
+    total = Decimal("0")
+    for segments in claims:
+        for segment in segments:
+            if segment.startswith("CLP*"):
+                total += Decimal(segment.split("*")[4].strip())
+    for segment in footer:
+        elements = segment.split("*")
+        for amount in elements[4::2]:
+            if amount.strip():
+                total -= Decimal(amount.strip())
+    return str(total)
+
+
 def remittance(
-    payment: str,
+    payment: Optional[str],
     claims: Sequence[Sequence[str]],
     footer: Sequence[str] = (),
 ) -> str:
-    """A complete interchange holding one 835; `payment` is BPR02."""
+    """
+    A complete interchange holding one 835; `payment` is BPR02, or None for the
+    amount that balances the claims and provider adjustments.
+    """
+    if payment is None:
+        payment = balanced_payment(claims, footer)
     body = [
         "ST*835*0001",
         bpr(payment),
