@@ -7,6 +7,24 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Added
+- **Lenient mode: one bad claim no longer costs the whole file.**
+  `read_lines`, `iter_lines`, `write_csv` and `to_dataframe` take
+  `strict=False` with an `errors` list, and `x12sdk-table` takes
+  `--lenient`.
+  - **What it keeps:** in an 835 the rows hold every valid claim. Each claim
+    left out becomes a `RowError` with its transaction, CLP01, location and
+    rule. Other transaction sets that fail are skipped whole, and reading
+    carries on.
+  - **What still stops a read:** envelope problems. Nothing is kept with a
+    segment missing.
+  - **Strict mode stays the default.** `x12sdk-table` now reports a bad file
+    as a short list of problems (exit status 2) instead of a Pydantic error,
+    and exits with 1 when `--lenient` left something out.
+  - **Lower level:** `X12ModelReader.lenient_models()` yields a
+    `TransactionFailure` for each set that fails, with its records when they
+    were all read.
+  - A new fuzz property checks that lenient reading never returns partial
+    rows without reporting a problem.
 - **The 999 implementation acknowledgment (005010X231A1) parses and writes.**
   A 999 is a receiver's answer to one functional group: accepted, accepted with
   errors, partly accepted or rejected, and for each transaction set, where

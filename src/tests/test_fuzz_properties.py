@@ -206,3 +206,28 @@ def test_999_answers_anything_and_accepts_only_complete_sets(case):
 @pytest.mark.parametrize("name", sorted(SOURCES))
 def test_sources_are_valid(name):
     assert check(SOURCES[name], allow_paths=False).valid
+
+
+@FUZZ
+@given(mutated())
+def test_lenient_rows_never_hide_a_problem(case):
+    """
+    Whenever strict reading refuses a file, lenient reading either refuses it
+    too (an envelope problem) or reports at least one problem: it never
+    returns partial rows in silence.
+    """
+    from x12sdk.tables import read_lines
+
+    parts, line_break = case
+    x12 = join(parts, line_break)
+    try:
+        read_lines(x12, allow_paths=False)
+        return
+    except (ValueError, X12ParseException):
+        pass
+    errors: list = []
+    try:
+        read_lines(x12, allow_paths=False, strict=False, errors=errors)
+    except (ValueError, X12ParseException):
+        return
+    assert errors

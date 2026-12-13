@@ -15,13 +15,27 @@ import datetime
 import logging
 import os
 import re
+from dataclasses import dataclass
 from io import StringIO, TextIOBase
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, TextIO, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    TextIO,
+    Tuple,
+    Union,
+)
+
+from pydantic import ValidationError
 
 from .config import IsaDelimiters, TransactionSetVersionIds, get_config
 from .models import X12Delimiters, X12SegmentGroup, X12SegmentName
 from .parsing import (
+    X12LostSegmentsException,
     X12ParseException,
     X12Parser,
     X12UnsupportedException,
@@ -247,6 +261,34 @@ def _invisible_characters(delimiters: X12Delimiters) -> "re.Pattern":
         excluded = "".join(re.escape(c) for c in allowed)
         pattern = f"(?![{excluded}])[{_INVISIBLE}]"
     return re.compile(pattern)
+
+
+@dataclass
+class TransactionFailure:
+    """
+    A transaction set that could not be read, from
+    :meth:`X12ModelReader.lenient_models`.
+
+    ``index`` is the set's position in the interchange, counting from 1, and
+    ``control_number`` its ST02 when that is a plain code. ``error`` says what
+    failed; its message names no file content. When the set was read to its
+    SE but its model failed (validation, or segments it could not place),
+    ``data`` holds the set's parsed records and ``model_class`` its model, so
+    a caller can recover the parts that are valid; otherwise both are None.
+    """
+
+    index: int
+    control_number: Optional[str]
+    error: Exception
+    data: Optional[Dict[str, Any]] = None
+    model_class: Optional[type] = None
+
+
+def _shown_control(value: Optional[str]) -> Optional[str]:
+    """ST02 for a report, when it is a plain code."""
+    if value and re.fullmatch(r"[A-Za-z0-9]{1,9}", value):
+        return value
+    return None
 
 
 def _field(segment_fields: List[str], index: int) -> str:
@@ -483,10 +525,31 @@ class X12ModelReader:
 
         :return: X12SegmentGroup model iterator
         """
+        yield from self._stream(lenient=False)
+
+    def lenient_models(self) -> Iterator[Union[X12SegmentGroup, "TransactionFailure"]]:
+        """
+        Like :meth:`models`, but a transaction set that fails is reported as a
+        :class:`TransactionFailure` and reading carries on with the next set,
+        instead of stopping at the first error.
+
+        Envelope problems (a missing SE, wrong GE or IEA counts, data after the
+        IEA, a line break or hidden character inside a segment) still raise:
+        the file as a whole can't be trusted then. A failure keeps the set's
+        records when they were all read, so a caller can recover its valid
+        parts; one that does must check that each part holds every segment
+        read for it (see :func:`x12sdk.tables.read_lines`).
+        """
+        yield from self._stream(lenient=True)
+
+    def _stream(self, lenient: bool) -> Iterator[Any]:
         version: Optional[str] = None
         transaction_code: Optional[str] = None
         envelope = _EnvelopeCheck()
         parser: Optional[X12Parser] = None
+        index = 0
+        control: Optional[str] = None
+        pending: Optional[TransactionFailure] = None
 
         for segment_name, segment_fields in self._x12_segment_reader.segments():
             envelope.see(segment_name, segment_fields)
@@ -497,6 +560,19 @@ class X12ModelReader:
                 )
 
             if self._is_control_segment(segment_name):
+                continue
+
+            if self._is_transaction_header(segment_name):
+                index += 1
+                control = _field(segment_fields, 2)
+                pending = None
+
+            if pending is not None:
+                # the rest of a failed set, up to its SE
+                if segment_name == "SE":
+                    envelope.closed_set()
+                    yield pending
+                    pending = None
                 continue
 
             try:
@@ -516,14 +592,53 @@ class X12ModelReader:
                 model: X12SegmentGroup = parser.parse(
                     segment_name, segment_fields, self.output_delimiters
                 )
-            except X12ParseException:
-                raise
-            except KeyError as error:
-                # An unsupported set, version or segment. The messages these
-                # raise name no file content (see create_parser and
-                # _lookup_segment_model), so they are kept.
-                detail = error.args[0] if error.args else "unsupported input"
-                raise X12UnsupportedException(str(detail)) from error
+            except X12LostSegmentsException as error:
+                if not lenient:
+                    raise
+                envelope.closed_set()
+                # the records are kept so a caller can recover the parts that
+                # hold every segment read for them (and only those)
+                yield TransactionFailure(
+                    index,
+                    _shown_control(control),
+                    error,
+                    data=parser._context.transaction_data,
+                    model_class=parser._transaction_model,
+                )
+                continue
+            except ValidationError as error:
+                # raised when the set closes: its records are still in the
+                # parser, so a caller can recover the parts that are valid
+                if not lenient:
+                    raise
+                envelope.closed_set()
+                yield TransactionFailure(
+                    index,
+                    _shown_control(control),
+                    error,
+                    data=parser._context.transaction_data,
+                    model_class=parser._transaction_model,
+                )
+                continue
+            except (X12ParseException, KeyError, ValueError, IndexError) as error:
+                if isinstance(error, KeyError) and not isinstance(
+                    error, X12ParseException
+                ):
+                    # An unsupported set, version or segment. The messages
+                    # these raise name no file content (see create_parser and
+                    # _lookup_segment_model), so they are kept.
+                    detail = error.args[0] if error.args else "unsupported input"
+                    error = X12UnsupportedException(str(detail))
+                    if not lenient:
+                        raise error from None
+                elif not lenient:
+                    raise
+                pending = TransactionFailure(index, _shown_control(control), error)
+                if segment_name == "SE":
+                    envelope.closed_set()
+                    yield pending
+                    pending = None
+                continue
             if model:
                 envelope.closed_set()
                 yield model
