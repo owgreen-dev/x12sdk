@@ -1,5 +1,8 @@
 # x12sdk
 
+![License](https://img.shields.io/github/license/owgreen-dev/x12sdk)
+![CI](https://github.com/owgreen-dev/x12sdk/actions/workflows/continuous-integration.yml/badge.svg)
+![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)
 [![x12sdk MCP server](https://glama.ai/mcp/servers/owgreen-dev/x12sdk/badges/score.svg)](https://glama.ai/mcp/servers/owgreen-dev/x12sdk)
 
 Read, check and generate HIPAA X12 health care transactions in Python:
@@ -52,7 +55,13 @@ teeth where they apply. Claim rows and remittance rows join on
 `patient_control_number` (CLM01 = CLP01). The columns are fixed
 (`x12sdk.tables.REMITTANCE_COLUMNS`, `CLAIM_COLUMNS`), so a pipeline built on
 them does not move. For one row per adjustment instead, see
-[Denial analytics](#denial-analytics).
+[Denial analytics](https://owgreen-dev.github.io/x12sdk/guide/denials.html).
+
+One claim that does not balance stops a strict read. With
+`x12sdk-table remit.835 --lenient` (or `read_lines(..., strict=False,
+errors=errors)`) the rows hold every valid claim and each claim left out is
+listed with the rule it broke; see
+[lenient mode](https://owgreen-dev.github.io/x12sdk/guide/tables.html).
 
 ### Get sample 837 and 835 files
 
@@ -103,7 +112,7 @@ subscriber and the dependent branch of the hierarchy, the place real code
 loses claims. All nine supported transaction sets generate, a claim can be
 generated together with the remittance that answers it, and scenarios can be
 described exactly, from a denial pattern to a multi-employer enrollment. See
-[Generating synthetic files](#generating-synthetic-files), or download the
+[Generating files](https://owgreen-dev.github.io/x12sdk/guide/generating.html), or download the
 [dataset](https://huggingface.co/datasets/owgreen-dev/x12sdk).
 
 ### Check a file
@@ -115,7 +124,7 @@ x12sdk-validate claims.837 remit.835
 ```
 claims.837: valid — 1 transaction (837, 005010X222A2), 12 claims
 remit.835: INVALID
-  loop 2000A #1 › loop 2000B #1 › loop 2300 #1: Claim Amount 9161.47 != Service Line Total 161.47
+  loop 2000A #1 › loop 2000B #1 › loop 2300 #1: Claim Amount (CLM02) != Service Line Total (the sum of the line charges)
 ```
 
 It exits 1 if any file is invalid, so it can gate a build; `--json` prints
@@ -139,25 +148,6 @@ Every payment for a number is kept (a payment, a reversal, a corrected
 payment), and nothing is dropped: a claim no remittance answers is
 `no remittance`, a payment for a claim you did not give is `no claim`.
 `match_rows` gives the same as flat rows for a CSV or a DataFrame.
-
-### Performance
-
-Files are read one transaction at a time; a transaction is validated as a
-whole, so it is held in memory as a whole. From `python scripts/benchmark.py`
-on an Apple-silicon Mac, Python 3.12, one transaction per file:
-
-| File | Claims | Size | Read and validate | Peak memory |
-|---|---:|---:|---:|---:|
-| 835 | 10,000 | 1.6 MB | 1.2 s (about 8,200 claims/s) | 203 MB |
-| 837P | 10,000 | 4.4 MB | 4.7 s (about 2,100 claims/s) | 536 MB |
-
-Memory grows with the size of the largest transaction, not of the file; a
-file of many moderate transactions streams in roughly constant memory. Run the
-script on your own machine for your own numbers.
-
-![License](https://img.shields.io/github/license/owgreen-dev/x12sdk)
-![CI](https://github.com/owgreen-dev/x12sdk/actions/workflows/continuous-integration.yml/badge.svg)
-![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue)
 
 > x12sdk is the maintained continuation of
 > [LinuxForHealth x12](https://github.com/LinuxForHealth/x12), which stopped at
@@ -197,461 +187,35 @@ pip install --upgrade pip
 pip install -e .
 ```
 
-## SDK
-
-The `x12sdk.io` module streams either raw segments or validated transaction
-models from a file.
-
-Stream segments (each segment becomes its name plus a list of fields):
-
-```python
-from x12sdk.io import X12SegmentReader
-
-with X12SegmentReader("/home/edi/270.x12") as r:
-    for segment_name, segment_fields in r.segments():
-        print(segment_name, segment_fields)
-```
-
-Stream models (the payload is validated; one model per transaction set):
-
-```python
-from x12sdk.io import X12ModelReader
-
-with X12ModelReader("/home/edi/270.x12") as r:
-    for model in r.models():
-        print(model.header)   # common attributes: header, footer
-        print(model.footer)
-        model.x12()           # serialize back to X12
-```
-
-## Reaching the claims
-
-The models mirror the X12 loop hierarchy, so a claim is several levels down.
-On an 837 it is down one of *two* paths, because a claim sits under the
-subscriber when the patient is the subscriber and under a dependent when they
-are not:
-
-```
-loop_2000a[i].loop_2000b[j].loop_2300[k]                  patient = subscriber
-loop_2000a[i].loop_2000b[j].loop_2000c[l].loop_2300[k]    patient = dependent
-```
-
-Both are ordinary. Code written against one runs happily on a file that uses
-the other and reports no claims at all, so `claims()` walks both and yields a
-flat record. It is a generator, so a large file is never materialized.
-
-```python
-for claim in model.claims():
-    print(claim.patient_control_number, claim.charge, claim.patient_name)
-```
-
-Each record carries the claim plus the context you would otherwise re-derive:
-`billing_provider`, `subscriber`, `payer`, `patient`, `is_dependent` and
-`relationship`. `patient` already points at whoever was treated, so you never
-need to know which branch the claim came from. `subscribers()` yields the
-subscribers and their dependents.
-
-`claims()` on an 835 yields the claim payments, each with `charge`, `paid`,
-`status`, `adjustments`, `service_lines` and the LX `header_number`.
-
-The eligibility and claim status pairs branch the same way, so they have
-accessors too. `members()` on a 270 or 271 yields whoever the transaction is
-about, with their benefits; `claims()` on a 276 or 277 yields the tracked
-claims. Both hide the subscriber and dependent branch the same way `claims()`
-does on an 837:
-
-```python
-for member in eligibility.members():
-    print(member.name, member.is_dependent, member.service_type_codes)
-
-for claim in status.claims():
-    print(claim.trace_number, claim.charge, claim.paid)
-```
-
-A tracked claim reads its charge from AMT on an inquiry and from STC on a
-response, so the caller does not have to know which it is holding.
-
-## CLI
-
-```shell
-x12sdk --help
-usage: x12sdk [-h] [-s | -m] [-x] [-p] [-d] file
-
-The x12sdk CLI parses and validates X12 messages.
-Messages are returned in JSON format in either a segment or transactional format.
-
-positional arguments:
-  file              The path to a ASC X12 file
-
-options:
-  -h, --help        show this help message and exit
-  -s, --segment     Returns X12 segments
-  -m, --model       Returns X12 models
-  -x, --exclude     Exclude fields set to None in model output
-  -p, --pretty      Pretty print output
-  -d, --delimiters  Include X12 delimiters in output (model mode only)
-```
-
-```shell
-x12sdk -s -p demo-file/demo.270   # segments
-x12sdk -m -p demo-file/demo.270   # models
-```
-
-`x12sdk-generate` is the shell form of [`x12sdk.generate`](#generating-synthetic-files):
-one subcommand per transaction set, every option a keyword argument of the
-matching `generate_*` function, so the command and the library call produce the
-same bytes.
-
-```shell
-x12sdk-generate --help
-usage: x12sdk-generate [-h] [--version] SET ...
-
-positional arguments:
-  SET         which transaction set to generate
-    835       claim payment / remittance advice
-    837p      professional claim
-    837i      institutional claim
-    837d      dental claim
-    834       benefit enrollment and maintenance
-    270       eligibility inquiry
-    271       eligibility response
-    276       claim status inquiry
-    277       claim status response
-```
-
-```shell
-x12sdk-generate 835 --seed 7 --claims 2                     # to stdout
-x12sdk-generate 837p --seed 7 --claims 25 --dependent-rate 0.5 --out claims.837
-x12sdk-generate 837d --claims 10 --payer-name "EXAMPLE DENTAL PLAN"
-x12sdk-generate 834 --enrollees 10 --sponsor-name "EXAMPLE EMPLOYER"
-x12sdk-generate 270 --members 3 -o inquiry.270 && x12sdk-generate 271 --members 3 -o response.271
-x12sdk-generate 835 --claims 10 --provider-adjustments 2   # two PLB adjustments; 0 for none
-```
-
-The count option is named for what the set carries (`--claims`, `--enrollees`,
-`--members`, `--patients`); `-n` works for all of them.
-
-## Writing X12
-
-The transaction models cover ST through SE. `write_transactions` adds the
-interchange and functional group envelopes and keeps the control numbers
-consistent, so you get a file a trading partner would accept.
-
-```python
-from x12sdk.io import X12ModelReader, write_transactions
-
-with X12ModelReader("in.835") as reader:
-    transactions = list(reader.models())
-
-out = write_transactions(transactions, sender_id="SENDERID", receiver_id="RECEIVERID")
-```
-
-`X12ModelWriter` is the same thing as a context manager, the mirror image of
-the reader: write models into it and the interchange is assembled when the
-block exits. If the block raises, nothing is written.
-
-```python
-from x12sdk.io import X12ModelReader, X12ModelWriter
-
-with X12ModelReader("in.835") as reader, X12ModelWriter(
-    "out.835", sender_id="SENDERID", receiver_id="RECEIVERID"
-) as writer:
-    for model in reader.models():
-        if model.header.st_segment.transaction_set_control_number != "0003":
-            writer.write(model)   # drop one transaction, keep the rest
-```
-
-The destination can be a path, an open text stream, or nothing at all, in
-which case the result is on `writer.interchange` after the block.
-
-## Acknowledgments (999 and TA1)
-
-For any file it can read, x12sdk builds the acknowledgments a receiver would
-send back: the TA1 for the envelope, and a 999 for each functional group,
-with each error placed on its segment (and its position and loop) and
-element.
-
-```python
-from x12sdk.acknowledge import acknowledge_999, acknowledge_ta1
-
-ack = acknowledge_999("claims.837", allow_paths=True)
-ta1 = acknowledge_ta1("claims.837", allow_paths=True)
-```
-
-Each transaction set is checked on its own, so one bad set does not hide the
-others, and inside an 837 an error names its claim by CLM01. A rejected value
-is never copied into the reply. See the
-[acknowledgments guide](https://owgreen-dev.github.io/x12sdk/guide/acknowledgments.html).
-
-## Generating synthetic files
-
-Real claims and remittances contain PHI, and there is no public X12 corpus to
-test against. `x12sdk.generate` builds valid transactions from the same models
-the parser produces, so your test data is guaranteed synthetic.
-
-```python
-from x12sdk.generate import generate_835
-
-remittance = generate_835(seed=7, claims=25)   # a complete file, envelope included
-```
-
-The same seed always produces the same bytes, and generation never touches the
-global random state, so it is safe inside someone else's test suite. The same
-calls are available from the shell as [`x12sdk-generate`](#cli).
-
-To build a specific scenario, describe it:
-
-```python
-from x12sdk.generate import ClaimSpec, ServiceLineSpec, denial, generate_835
-
-spec = [
-    ClaimSpec(
-        charge="900.00",
-        lines=[ServiceLineSpec(charge="900.00", procedure="99214",
-                               adjustments=[denial("CO", "97", "300.00")])],
-    )
-]
-remittance = generate_835(seed=1, claims=spec, payer_name="EXAMPLE HEALTH PLAN")
-```
-
-A claim's payment is derived as charge minus adjustments, so a specification
-that would break the 835 balance rule cannot be written down.
-
-Claim submissions work the same way:
-
-```python
-from x12sdk.generate import generate_837p
-
-submission = generate_837p(seed=7, claims=25)
-```
-
-In an 837 a claim sits under the subscriber when the patient is the
-subscriber, and under a dependent when they are not. Code that walks the
-hierarchy often handles only the first, so generated files contain both by
-default. Set `dependent_rate` to choose the mix, or pass a `SubmissionSpec`
-to place each claim yourself:
-
-```python
-from x12sdk.generate import (
-    ClaimSpec, PatientSpec, ServiceLineSpec, SubmissionSpec, generate_837p
-)
-
-spec = SubmissionSpec(
-    patients=[
-        PatientSpec(
-            claims=[ClaimSpec(charge="450.00",
-                              lines=[ServiceLineSpec(charge="450.00",
-                                                     procedure="99214")])],
-            dependent=True,
-            relationship="19",   # child
-        )
-    ]
-)
-submission = generate_837p(seed=1, claims=spec)
-```
-
-A remittance can also move money outside any claim, in the PLB segment: an
-overpayment recovered, interest owed. Invented remittances carry one such
-adjustment by default; a described scenario carries only what it describes,
-and the check amount in BPR02 is derived from both:
-
-```python
-from x12sdk.generate import ClaimSpec, generate_835, provider_adjustment
-
-remittance = generate_835(
-    seed=1,
-    claims=[ClaimSpec(charge="500.00")],
-    provider_adjustments=[provider_adjustment("WO", "25.00", "PCN000099")],
-)
-# PLB*<payee NPI>*20251231*WO:PCN000099*25.00~   and   BPR*I*475.00*...
-```
-
-An enrollment roster has its own repeating loops that readers get wrong: a
-member can have up to three employers (2100D) and several disability periods
-(2200), and a parser that keeps only the last of each looks correct on most
-files. Invented rosters exercise both by default; to pin them down:
-
-```python
-from x12sdk.generate import DisabilitySpec, EmployerSpec, EnrolleeSpec, EnrollmentSpec, generate_834
-
-roster = EnrollmentSpec(
-    enrollees=[
-        EnrolleeSpec(
-            employers=[EmployerSpec("FIRST EMPLOYER"), EmployerSpec("SECOND EMPLOYER")],
-            disabilities=[
-                DisabilitySpec(type="2", begins="20250101", ends="20250601"),
-                DisabilitySpec(type="3", begins="20250701"),
-            ],
-        )
-    ]
-)
-enrollment = generate_834(seed=1, enrollees=roster)
-```
-
-## Denial analytics
-
-An 835 tells you what a payer did to a claim, but in a shape built for
-transmission: adjustments nested at claim and service line level, up to six
-reason/amount pairs per CAS segment, remark codes in a different segment
-again. `x12sdk.denials` flattens that to one record per reason code and
-aggregates it the way a revenue-cycle or payer analytics team asks the
-question.
-
-```python
-from x12sdk.io import X12ModelReader
-from x12sdk.denials import denial_summary, iter_adjustments
-
-with X12ModelReader("remit.835") as reader:
-    for transaction in reader.models():
-        rows = list(iter_adjustments(transaction))
-        for row in denial_summary(rows):
-            print(row.payer_name, row.group_code, row.reason_code,
-                  row.category, row.claim_count, row.total_amount)
-```
-
-`denial_summary` counts payer-side groups (`CO`, `OA`, `PI`) by default and
-leaves out patient cost share (`PR`), because a deductible is not a denial;
-pass `include_patient_responsibility=True` to keep it. Amounts stay `Decimal`,
-so totals are exact. `claim_count` counts distinct claims, so a reason hitting
-three lines of one claim counts once.
-
-For DataFrame work, install the extra and use `to_dataframe`:
-
-```shell
-pip install 'x12sdk[pandas]'
-```
-
-### Code lists
-
-CARC and RARC **descriptions** are published by X12 and the Washington
-Publishing Company and are licensed separately, so **x12sdk ships none of that
-text**. What it ships is `categorize()`, x12sdk's own grouping of reason codes
-into analysis categories such as `eligibility`, `authorization`, `duplicate`
-and `timely_filing`, with anything unmapped resolving to `other`.
-
-If you need the official wording, obtain the list from
-[x12.org/codes](https://x12.org/codes) under whatever licence applies to you
-and load it yourself:
-
-```python
-from x12sdk.denials import describe, load_code_descriptions
-
-descriptions = load_code_descriptions("carc.csv")   # your file, not ours
-for row in describe(denial_summary(rows), descriptions):
-    print(row["reason_code"], row["description"], row["total_amount"])
-```
-
-Eligibility works the same way, and a 270 and the 271 answering it can be
-generated as a matched pair from one specification. One inquiry may ask about
-several service types, since EQ repeats:
-
-```python
-from x12sdk.generate import BenefitSpec, EligibilitySpec, MemberSpec
-from x12sdk.generate import generate_270, generate_271
-
-spec = EligibilitySpec(
-    members=[MemberSpec(benefits=(BenefitSpec(service_type="35"),), dependent=True)]
-)
-inquiry = generate_270(seed=1, members=spec)
-response = generate_271(seed=1, members=spec)
-```
-
-The eligibility transactions carry the same subscriber and dependent branch as
-the 837, so generated files contain both by default here too.
-
-Claim status works the same way. The 276 states what was billed, the 277
-answers with an STC status, and on one seed the pair describes the same people
-and the same claims:
-
-```python
-from x12sdk.generate import generate_276, generate_277
-
-inquiry = generate_276(seed=9, patients=8)
-response = generate_277(seed=9, patients=8)
-```
-
-Enrollment has no hierarchy to branch on. A dependent on an 834 is a separate
-member record told apart by INS01 and INS02, not a loop nested under the
-subscriber, and both kinds appear by default:
-
-```python
-from x12sdk.generate import generate_834
-
-roster = generate_834(seed=3, enrollees=20)
-```
-
-All nine supported transaction sets can be generated. The institutional
-and dental claims take the same specification as the professional one:
-
-```python
-from x12sdk.generate import generate_837i
-
-submission = generate_837i(seed=7, claims=25)
-```
-
-On a dental claim a line's procedure is a CDT code, and a line done to a tooth
-names it, with the surfaces treated for a filling. Invented files mix lines
-with a tooth and lines without one (an exam, a cleaning):
-
-```python
-from x12sdk.generate import (
-    ClaimSpec, PatientSpec, ServiceLineSpec, SubmissionSpec, generate_837d
-)
-
-spec = SubmissionSpec(
-    patients=[
-        PatientSpec(
-            claims=[ClaimSpec(charge="395.00", lines=[
-                ServiceLineSpec(charge="55.00", procedure="D0120"),
-                ServiceLineSpec(charge="340.00", procedure="D2392",
-                                tooth="19", surfaces=("M", "O")),
-            ])]
-        )
-    ]
-)
-submission = generate_837d(seed=1, claims=spec)   # ... SV3*AD:D2392*340.00****1~ TOO*JP*19*M:O~
-```
-
-A tooth on an 837P or 837I is refused rather than dropped.
-
-### Matched claim and remittance pairs
-
-A claim and the remittance that answers it can be generated together. Every
-claim on the 837 is answered by exactly one claim payment on the 835, linked
-as real files are, by CLM01 = CLP01, with the same charge, the same procedure
-on each line, and the same patient, payer and payee. Outcomes are mixed by
-default: some claims paid in full, most reduced by a contractual write-off,
-some leaving a share to the patient, and a share denied outright
-(`denial_rate`, 0.15 by default). Real pairs are PHI, so this is the only way
-to have claims and their outcomes side by side in the open.
-
-```python
-from x12sdk.generate import generate_claim_pair
-
-claim, remittance = generate_claim_pair(seed=7, claims=25, claim_type="837d")
-```
-
-`claim_type` is `"837p"`, `"837i"` or `"837d"`. To describe the outcome
-yourself, give `ClaimSpec`s: the lines and charges are what was submitted, the
-adjustments and `status` what the payer decided. The decision reaches the 835
-and is kept off the 837:
-
-```python
-from x12sdk.generate import ClaimSpec, ServiceLineSpec, denial, generate_claim_pair
-
-spec = [
-    ClaimSpec(charge="120.00", status="4",   # denied
-              lines=[ServiceLineSpec(charge="120.00", procedure="93000",
-                                     adjustments=[denial("CO", "29", "120.00")])]),
-]
-claim, remittance = generate_claim_pair(seed=1, claims=spec)
-```
-
-Read both back with `claims()` and join on `patient_control_number`.
-
-A prebuilt set of pairs, with the claims and service lines as tables, is
-published as the [x12sdk synthetic claims and remittances](https://huggingface.co/datasets/owgreen-dev/x12sdk)
-dataset; `scripts/build_dataset.py` rebuilds it byte for byte.
+## Stability and versions
+
+3.x is the stable line. Minor releases (about one a month) only add things,
+and patch releases only fix bugs. A change that could break code waits for
+4.0, which comes no earlier than December 2027 and is announced at least one
+release ahead, with deprecation warnings and a migration guide. Security fixes
+may refuse input that was never valid X12; they are listed under Security in
+the changelog. The details, including exactly which API is covered, are in
+[Versioning](https://owgreen-dev.github.io/x12sdk/versioning.html).
+
+## More in the docs
+
+The [documentation site](https://owgreen-dev.github.io/x12sdk/) has a guide
+for each of these:
+
+- [Reading files](https://owgreen-dev.github.io/x12sdk/guide/reading.html):
+  the models, `claims()`, `subscribers()` and `members()`, and writing X12 back
+  out
+- [The CLI](https://owgreen-dev.github.io/x12sdk/guide/cli.html): `x12sdk`,
+  `x12sdk-table`, `x12sdk-validate` and `x12sdk-generate`
+- [Generating files](https://owgreen-dev.github.io/x12sdk/guide/generating.html):
+  every set, scenarios, provider adjustments, matched claim and remittance
+  pairs
+- [Acknowledgments](https://owgreen-dev.github.io/x12sdk/guide/acknowledgments.html):
+  the 999 and TA1 for a file you received
+- [Denial analytics](https://owgreen-dev.github.io/x12sdk/guide/denials.html):
+  one row per adjustment, reason-code categories and code lists
+- [Performance](https://owgreen-dev.github.io/x12sdk/performance.html) and
+  [handling untrusted input](https://owgreen-dev.github.io/x12sdk/security.html)
 
 ## AI assistants (MCP)
 

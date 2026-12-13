@@ -237,6 +237,27 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - The seed corpus is replayed through the target in the normal test suite
     (`src/tests/test_fuzz_target.py`), so the target can't silently break.
 
+### Documentation and packaging
+- **A versioning policy.** 3.x is the stable line: minor releases only add
+  things, patch releases only fix bugs, and 4.0 comes no earlier than
+  December 2027, announced a release ahead with deprecation warnings and a
+  migration guide. The new Versioning page lists exactly which API is
+  covered, and the two exceptions: security fixes and new checks may refuse
+  input that was never valid. A new CI job (`api-check`) compares the public
+  API of every pull request with the last release using griffe. It fails on
+  a removal or breaking change unless the PR is labelled `major-release`.
+- **The roadmap is current.**
+  - Shipped items are marked.
+  - The 999/TA1 and the 277CA moved to 3.3.0.
+  - The old "3.0.0" plans are now additive 3.x work, with their removals
+    dated to 4.0.
+  - The denial rules and coordination-of-benefits loops moved to Q1 2027.
+- **The README is down to the four common tasks** (737 lines to 302):
+  - install, stability, and links to the guides on the documentation site;
+  - the badges are at the top;
+  - its `x12sdk-validate` example now shows the message the current release
+    prints.
+
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).
 
