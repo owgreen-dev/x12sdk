@@ -12,7 +12,7 @@ and docstrings are written for x12sdk. No prose was copied.
 
 ## 999 implementation acknowledgment (005010X231A1) and the TA1 segment
 
-Added in the release after 3.2.0. All sources accessed 2026-12-05.
+Added in 3.3.0. All sources accessed 2026-12-05.
 
 Public reference pages:
 - Stedi, HIPAA 999 reference: https://www.stedi.com/edi/hipaa/transaction-set/999-A1
@@ -47,7 +47,7 @@ than four characters (such as `2010BA`) are accepted in IK303 and CTX04.
 
 ## 277CA health care claim acknowledgment (005010X214)
 
-Added in the release after 3.2.0. All sources accessed 2026-12-05.
+Added in 3.3.0. All sources accessed 2026-12-05.
 
 Public reference pages:
 - Stedi, HIPAA 277CA reference: https://www.stedi.com/edi/hipaa/transaction-set/277-B3

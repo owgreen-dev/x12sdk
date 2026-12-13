@@ -4,7 +4,10 @@ All notable changes to x12sdk. The project was forked from
 [LinuxForHealth x12](https://github.com/LinuxForHealth/x12) at its final
 release, 0.57.0 (June 2022); entries below describe changes made since.
 
-## Unreleased
+## 3.3.0 — 2026-12-13
+
+Thanks to [jcc004](https://github.com/jcc004) for six contributions to this
+release (#57, #58, #59, #60, #67, #80), credited below.
 
 ### Added
 - **Lenient mode: one bad claim no longer costs the whole file.**
@@ -124,11 +127,6 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
-- **Readers accept X12 text that starts with whitespace.** Blank lines, spaces
-  or tabs before the `ISA` made `X12SegmentReader` and `X12ModelReader` raise
-  `ValueError`, although `check` accepted the same text. That text is now read,
-  also by everything built on the readers, such as `acknowledge_999` and
-  `acknowledge_ta1`. A file that starts with whitespace is still not read.
 - **Hardening from the 2026-12-12 red-team run** (writer, validation, the 999
   builder and the MCP server):
   - **999 builder:** a segment with no identifier was dropped, so stray data
@@ -287,6 +285,12 @@ The security, changed and fixed entries below this line were contributed by
   A 270 that was rejected is now accepted (#60).
 
 ### Fixed
+- **Readers accept X12 text that starts with whitespace.** Blank lines, spaces
+  or tabs before the `ISA` made `X12SegmentReader` and `X12ModelReader` raise
+  `ValueError`, although `check` accepted the same text. That text is now read,
+  also by everything built on the readers, such as `acknowledge_999` and
+  `acknowledge_ta1`. This applies to X12 passed as a string; file paths are
+  read as before (#80, closes #39).
 - **A BPR with payment method `FWT` now requires the same account and bank
   fields as `ACH` and `BOP`.** The check listed `FTW`, which is not a payment
   method, so a wire-transfer BPR with those fields missing was accepted. This

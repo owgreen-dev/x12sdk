@@ -5,4 +5,4 @@ Typed Pydantic models and a streaming SDK/CLI for HIPAA ASC X12 5010 transaction
 Derived from LinuxForHealth x12 (Apache-2.0); see NOTICE.
 """
 
-__version__ = "3.2.0"
+__version__ = "3.3.0"
