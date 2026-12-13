@@ -7,6 +7,24 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Added
+- **Lenient mode: one bad claim no longer costs the whole file.**
+  `read_lines`, `iter_lines`, `write_csv` and `to_dataframe` take
+  `strict=False` with an `errors` list, and `x12sdk-table` takes
+  `--lenient`.
+  - **What it keeps:** in an 835 the rows hold every valid claim. Each claim
+    left out becomes a `RowError` with its transaction, CLP01, location and
+    rule. Other transaction sets that fail are skipped whole, and reading
+    carries on.
+  - **What still stops a read:** envelope problems. Nothing is kept with a
+    segment missing.
+  - **Strict mode stays the default.** `x12sdk-table` now reports a bad file
+    as a short list of problems (exit status 2) instead of a Pydantic error,
+    and exits with 1 when `--lenient` left something out.
+  - **Lower level:** `X12ModelReader.lenient_models()` yields a
+    `TransactionFailure` for each set that fails, with its records when they
+    were all read.
+  - A new fuzz property checks that lenient reading never returns partial
+    rows without reporting a problem.
 - **The 999 implementation acknowledgment (005010X231A1) parses and writes.**
   A 999 is a receiver's answer to one functional group: accepted, accepted with
   errors, partly accepted or rejected, and for each transaction set, where
@@ -106,6 +124,31 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   was accepted.
 
 ### Fixed
+- **Hardening from the 2026-12-12 red-team run** (writer, validation, the 999
+  builder and the MCP server):
+  - **999 builder:** a segment with no identifier was dropped, so stray data
+    inside a set, between SE and GE or after IEA was acknowledged as
+    accepted (`IK5*A`, `AK9*A`, TA1 `000`); it is now reported. A group
+    labelled FA is skipped only when every set in it is an acknowledgment, so
+    claims hidden in one are acknowledged.
+  - **Hidden text:** data holding a control character or an invisible
+    formatting character (zero-width, bidirectional override, Unicode tag)
+    is refused by the readers and reported by the 999 as IK4 code 6. This
+    also stops such text reaching an AI assistant through the MCP tools.
+  - **Dates:** BPR16, PLB02, DTM02 and PLA dates, which have no format
+    qualifier, were never checked; neither were BGN03/BGN04 or GS04. They are
+    now. Two inherited 835 samples had BPR16 `20002316` and are corrected to
+    `20020316`.
+  - **Delimiters:** delimiters must be visible ASCII or the ASCII separator
+    controls 0x1C to 0x1F. NUL, TAB and non-ASCII characters are refused.
+  - **Writer:** values holding a line break, which the reader would refuse,
+    are refused, as are values of a type that can't be written as text
+    (bytes, tuples). Those used to be written as their repr, unchecked.
+    `IsaSegment` checks ISA10 and refuses ISA11/ISA16 values that clash with
+    the other delimiters. `IsaSegment.x12(custom_delimiters=...)` writes
+    those delimiters; it used to raise `IndexError`.
+  - **MCP:** `parse_x12` returns at most 2,000,000 characters of JSON; past
+    that it points to `list_claims`.
 - **A parse error's cause no longer repeats file content.** The original
   error kept as `X12ParseException.__cause__` could quote the file, for
   example a 277 subscriber's raw HL02 in `Service Provider ID ... not
@@ -194,6 +237,27 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - The seed corpus is replayed through the target in the normal test suite
     (`src/tests/test_fuzz_target.py`), so the target can't silently break.
 
+### Documentation and packaging
+- **A versioning policy.** 3.x is the stable line: minor releases only add
+  things, patch releases only fix bugs, and 4.0 comes no earlier than
+  December 2027, announced a release ahead with deprecation warnings and a
+  migration guide. The new Versioning page lists exactly which API is
+  covered, and the two exceptions: security fixes and new checks may refuse
+  input that was never valid. A new CI job (`api-check`) compares the public
+  API of every pull request with the last release using griffe. It fails on
+  a removal or breaking change unless the PR is labelled `major-release`.
+- **The roadmap is current.**
+  - Shipped items are marked.
+  - The 999/TA1 and the 277CA moved to 3.3.0.
+  - The old "3.0.0" plans are now additive 3.x work, with their removals
+    dated to 4.0.
+  - The denial rules and coordination-of-benefits loops moved to Q1 2027.
+- **The README is down to the four common tasks** (737 lines to 302):
+  - install, stability, and links to the guides on the documentation site;
+  - the badges are at the top;
+  - its `x12sdk-validate` example now shows the message the current release
+    prints.
+
 The security, changed and fixed entries below this line were contributed by
 [jcc004](https://github.com/jcc004).
 
@@ -204,6 +268,10 @@ The security, changed and fixed entries below this line were contributed by
   added in 3.1.0 (#57).
 
 ### Changed
+- **Faster segment serialization.** `X12Segment._refuse_delimiters` now tests
+  delimiter characters directly on the string instead of building a tuple and
+  generator expression per field value, with no change to behaviour or
+  validation rules (#67).
 - **270: `III*ZZ*41` is accepted in loops 2110C and 2110D, and
   `IndustryCode.AMBULANCE_LAND` is now `41`.** The name was set to `31`, which
   made it a second name for `SKILLED_NURSING_FACILITY`, and the III02 code list

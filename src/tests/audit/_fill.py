@@ -343,3 +343,14 @@ def _receipt_and_process_dates(kwargs: Dict[str, Any]) -> Dict[str, Any]:
 
 
 OVERRIDES[("277_005010X214", "Loop2200A")] = _receipt_and_process_dates
+
+
+def _isa_separators(kwargs: Dict[str, Any]) -> Dict[str, Any]:
+    """ISA11 and ISA16 are delimiters: distinct, and not '*' or '~'."""
+    kwargs["repetition_separator"] = "^"
+    kwargs["component_element_separator"] = ":"
+    return kwargs
+
+
+for _shared in ("shared-v5010", "shared-v4010"):
+    OVERRIDES[(_shared, "IsaSegment")] = _isa_separators

@@ -34,13 +34,17 @@ see :mod:`x12sdk.denials`.
 from __future__ import annotations
 
 import csv
+import importlib
 import io
 import re
 import sys
+from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO
+from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 
-from .io import X12ModelReader
+from pydantic import ValidationError
+
+from .io import TransactionFailure, X12ModelReader
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -382,6 +386,158 @@ def claim_lines(transaction) -> Iterator[Dict[str, Any]]:
             yield {column: full.get(column) for column in CLAIM_COLUMNS}
 
 
+@dataclass
+class RowError:
+    """
+    A claim or transaction left out of the rows in lenient mode, and why.
+
+    ``transaction`` is the set's position in the file (from 1) and
+    ``control_number`` its ST02. ``claim`` is the claim's own number (CLP01
+    in an 835) so you can find it; it comes from the file, so treat it as you
+    would the rows. ``location`` is where the problem is in the model and
+    ``message`` the rule broken; neither quotes the file.
+    """
+
+    transaction: int
+    control_number: Optional[str]
+    claim: Optional[str]
+    location: str
+    message: str
+
+
+def _problems(error: Exception):
+    from .validation import problems
+
+    return problems(error)
+
+
+def _claim_number(claim: Dict[str, Any]) -> Optional[str]:
+    clp = claim.get("clp_segment")
+    number = clp.get("patient_control_number") if isinstance(clp, dict) else None
+    return number[:38] if isinstance(number, str) and number else None
+
+
+def _records(node: Any) -> int:
+    """The segment records read into a part of a transaction."""
+    if isinstance(node, dict):
+        own = 1 if "segment_name" in node else 0
+        return own + sum(_records(v) for v in node.values())
+    if isinstance(node, list):
+        return sum(_records(v) for v in node)
+    return 0
+
+
+def _holds_all(model: Any, raw: Any) -> bool:
+    """True when a recovered part holds every segment read for it."""
+    from .support import count_segments
+
+    return count_segments(model.model_dump()) == _records(raw)
+
+
+LOST = "segments could not be placed in the loops, so this part would lose data"
+
+
+def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
+    """
+    The valid claims of an 835 that failed validation, as a transaction model,
+    and an error for each claim (and each transaction-level rule) left out.
+    Returns None for the model when the parts outside the claims are invalid.
+    """
+    data, model_class = failure.data, failure.model_class
+    loops = importlib.import_module(model_class.__module__.rsplit(".", 1)[0] + ".loops")
+    errors: List[RowError] = []
+
+    def record(location: str, message: str, claim: Optional[str] = None) -> None:
+        errors.append(
+            RowError(failure.index, failure.control_number, claim, location, message)
+        )
+
+    claim_level = re.compile(r"^loop_2000\.\d+\.loop_2100\.\d+")
+    for problem in _problems(failure.error):
+        if not claim_level.match(problem.location):
+            record(problem.location, problem.message)
+
+    parts: Dict[str, Any] = {}
+    for name, cls in (
+        ("header", loops.Header),
+        ("loop_1000a", loops.Loop1000A),
+        ("loop_1000b", loops.Loop1000B),
+        ("footer", loops.Footer),
+    ):
+        try:
+            parts[name] = cls.model_validate(data.get(name) or {})
+        except ValidationError:
+            # already reported above; without it no claim row can be built
+            return None, errors
+        if not _holds_all(parts[name], data.get(name) or {}):
+            # a segment with no place outside the claims: nothing is recovered
+            record(name, LOST)
+            return None, errors
+
+    kept = []
+    for i, lx in enumerate(data.get("loop_2000") or []):
+        good = []
+        for j, claim in enumerate(lx.get("loop_2100") or []):
+            try:
+                recovered = loops.Loop2100.model_validate(claim)
+            except ValidationError as error:
+                for problem in _problems(error):
+                    where = f"loop_2000.{i}.loop_2100.{j}"
+                    if problem.location:
+                        where += "." + problem.location
+                    record(where, problem.message, _claim_number(claim))
+                continue
+            if not _holds_all(recovered, claim):
+                record(f"loop_2000.{i}.loop_2100.{j}", LOST, _claim_number(claim))
+                continue
+            good.append(recovered)
+        try:
+            kept.append(loops.Loop2000.model_validate(dict(lx, loop_2100=good)))
+        except ValidationError as error:
+            for problem in _problems(error):
+                record(f"loop_2000.{i}.{problem.location}", problem.message)
+
+    model = model_class.model_construct(loop_2000=kept, **parts)
+    # the payment total can't balance once a claim is left out; say so once
+    try:
+        model.validate_payment_total()
+    except ValueError as error:
+        message = str(error)
+        if not any(e.message == message for e in errors):
+            record("header.bpr_segment", message)
+    return model, errors
+
+
+def _lenient_transactions(source, allow_paths: bool, errors: List[RowError]):
+    """Transactions read leniently, recovering an 835's valid claims."""
+    with X12ModelReader(source, allow_paths=allow_paths) as reader:
+        for item in reader.lenient_models():
+            if not isinstance(item, TransactionFailure):
+                yield item
+                continue
+            code = (
+                (item.data or {}).get("header", {}).get("st_segment", {})
+                if isinstance((item.data or {}).get("header"), dict)
+                else {}
+            ).get("transaction_set_identifier_code")
+            if item.data is not None and code == "835":
+                model, found = _recover_835(item)
+                errors.extend(found)
+                if model is not None:
+                    yield model
+                continue
+            for problem in _problems(item.error):
+                errors.append(
+                    RowError(
+                        item.index,
+                        item.control_number,
+                        None,
+                        problem.location,
+                        problem.message,
+                    )
+                )
+
+
 def _transactions(source, allow_paths: bool = True) -> Iterator[Any]:
     """A model, an iterable of models, X12 text, or a path to an X12 file."""
     if isinstance(source, str):
@@ -393,7 +549,13 @@ def _transactions(source, allow_paths: bool = True) -> Iterator[Any]:
         yield from source
 
 
-def iter_lines(source, *, allow_paths: bool = True) -> Iterator[Dict[str, Any]]:
+def iter_lines(
+    source,
+    *,
+    allow_paths: bool = True,
+    strict: bool = True,
+    errors: Optional[List[RowError]] = None,
+) -> Iterator[Dict[str, Any]]:
     """
     Rows for every 835 and 837 transaction in ``source``, one per service line.
 
@@ -404,8 +566,21 @@ def iter_lines(source, *, allow_paths: bool = True) -> Iterator[Dict[str, Any]]:
 
     :param allow_paths: Treat a string naming an X12 file as that file. Pass
         ``False`` for input from someone else, so it is only read as X12 text.
+    :param strict: With the default ``True``, any problem in the file raises.
+        With ``False``, a transaction that fails is left out and reading
+        carries on, and in an 835 only the claims that fail are left out: the
+        rows hold every valid claim. Envelope problems still raise.
+    :param errors: In lenient mode, a list that receives a :class:`RowError`
+        for each claim or transaction left out. Required with ``strict=False``,
+        so nothing is dropped unseen.
     """
-    for transaction in _transactions(source, allow_paths):
+    if not strict and errors is None:
+        raise ValueError("strict=False needs errors=[] to receive what was left out")
+    if not strict and isinstance(source, str):
+        transactions = _lenient_transactions(source, allow_paths, errors)
+    else:
+        transactions = _transactions(source, allow_paths)
+    for transaction in transactions:
         code = transaction.header.st_segment.transaction_set_identifier_code
         if code in ("835", "837") and not hasattr(transaction, "claims"):
             raise ValueError(
@@ -418,9 +593,17 @@ def iter_lines(source, *, allow_paths: bool = True) -> Iterator[Dict[str, Any]]:
             yield from claim_lines(transaction)
 
 
-def read_lines(source, *, allow_paths: bool = True) -> List[Dict[str, Any]]:
+def read_lines(
+    source,
+    *,
+    allow_paths: bool = True,
+    strict: bool = True,
+    errors: Optional[List[RowError]] = None,
+) -> List[Dict[str, Any]]:
     """:func:`iter_lines` as a list."""
-    return list(iter_lines(source, allow_paths=allow_paths))
+    return list(
+        iter_lines(source, allow_paths=allow_paths, strict=strict, errors=errors)
+    )
 
 
 def _columns_for(rows: Sequence[Dict[str, Any]]) -> Sequence[str]:
@@ -437,7 +620,13 @@ def _columns_for(rows: Sequence[Dict[str, Any]]) -> Sequence[str]:
     )
 
 
-def to_dataframe(source, *, allow_paths: bool = True):
+def to_dataframe(
+    source,
+    *,
+    allow_paths: bool = True,
+    strict: bool = True,
+    errors: Optional[List[RowError]] = None,
+):
     """
     The service-line rows of ``source`` as a pandas ``DataFrame``.
 
@@ -450,12 +639,18 @@ def to_dataframe(source, *, allow_paths: bool = True):
             "to_dataframe requires pandas. Install it with: "
             "pip install 'x12sdk[pandas]'"
         ) from exc
-    rows = read_lines(source, allow_paths=allow_paths)
+    rows = read_lines(source, allow_paths=allow_paths, strict=strict, errors=errors)
     return pd.DataFrame.from_records(rows, columns=list(_columns_for(rows)))
 
 
 def write_csv(
-    source, out: TextIO, escape_formulas: bool = True, *, allow_paths: bool = True
+    source,
+    out: TextIO,
+    escape_formulas: bool = True,
+    *,
+    allow_paths: bool = True,
+    strict: bool = True,
+    errors: Optional[List[RowError]] = None,
 ) -> int:
     """
     Writes the service-line rows of ``source`` as CSV to ``out``.
@@ -466,9 +661,11 @@ def write_csv(
         CSV goes to a program, not a spreadsheet.
     :param allow_paths: Treat a string naming an X12 file as that file. Pass
         ``False`` for input from someone else, so it is only read as X12 text.
+    :param strict: ``False`` writes the rows of every valid claim and puts
+        what was left out in ``errors``; see :func:`iter_lines`.
     :return: The number of rows written, not counting the header.
     """
-    rows = read_lines(source, allow_paths=allow_paths)
+    rows = read_lines(source, allow_paths=allow_paths, strict=strict, errors=errors)
     writer = csv.DictWriter(
         out, fieldnames=list(_columns_for(rows)), lineterminator="\n"
     )
@@ -498,17 +695,44 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "-o", "--out", metavar="FILE", help="write here instead of standard output"
     )
+    parser.add_argument(
+        "--lenient",
+        action="store_true",
+        help=(
+            "write the rows of every valid claim and list the claims left out "
+            "on standard error, instead of stopping at the first problem "
+            "(exit status 1 when anything was left out)"
+        ),
+    )
     args = parser.parse_args(argv)
 
     buffer = io.StringIO()
+    errors: List[RowError] = []
     try:
-        count = write_csv(args.file, buffer)
-    except ValueError as error:
-        parser.error(str(error))
+        count = write_csv(args.file, buffer, strict=not args.lenient, errors=errors)
+    except (ValueError, KeyError) as error:
+        print("x12sdk-table: the file could not be read:", file=sys.stderr)
+        for problem in _problems(error):
+            where = f"{problem.location}: " if problem.location else ""
+            print(f"  {where}{problem.message}", file=sys.stderr)
+        if not args.lenient:
+            print("  (--lenient writes the valid claims anyway)", file=sys.stderr)
+        return 2
     if args.out:
         with open(args.out, "w", newline="") as handle:
             handle.write(buffer.getvalue())
         print(f"{count} rows written to {args.out}", file=sys.stderr)
     else:
         sys.stdout.write(buffer.getvalue())
+    if errors:
+        print(f"x12sdk-table: {len(errors)} problem(s); left out:", file=sys.stderr)
+        for error in errors:
+            claim = f", claim {error.claim}" if error.claim else ""
+            control = f" ({error.control_number})" if error.control_number else ""
+            print(
+                f"  transaction {error.transaction}{control}{claim}: "
+                f"{error.location}: {error.message}",
+                file=sys.stderr,
+            )
+        return 1
     return 0

@@ -1,0 +1,33 @@
+name: API check
+
+# Fails a pull request that removes or breaks public API compared with the
+# latest release, as the versioning policy promises (docs/versioning.md).
+# A change meant for a major release carries the "major-release" label.
+on:
+  pull_request:
+    branches: [ main ]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  api-check:
+    runs-on: ubuntu-latest
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'major-release') }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+    - name: Install
+      run: |
+        python -m pip install --upgrade pip
+        pip install -e . griffe==2.4.1
+    - name: Compare with the latest release
+      run: |
+        latest="$(git describe --tags --abbrev=0 --match 'v*' origin/main)"
+        echo "Comparing the public API with ${latest}"
+        griffe check x12sdk --search src --against "${latest}"

@@ -783,6 +783,18 @@ class Cr6Segment(X12Segment):
         Union[str, datetime.datetime, datetime.date]
     ] = None
 
+    _validate_dates = field_validator(
+        "soc_date",
+        "diagnosis_date",
+        "surgery_date",
+        "verbal_soc_date",
+        "last_visit_date",
+        "physician_contract_date",
+        "secondary_diagnosis_date",
+        "third_secondary_diagnosis_date",
+        "fourth_secondary_diagnosis_date",
+    )(parse_x12_date)
+
 
 class Cr7Segment(X12Segment):
     """
@@ -1849,7 +1861,7 @@ class IsaSegment(X12Segment):
     interchange_receiver_qualifier: str = Field(min_length=2, max_length=2)
     interchange_receiver_id: str = Field(min_length=15, max_length=15)
     interchange_date: Union[str, datetime.datetime, datetime.date]
-    interchange_time: str
+    interchange_time: str = Field(pattern=r"^[0-9]{4}$")
     repetition_separator: str = Field(min_length=1, max_length=1)
     interchange_control_version_number: str = Field(min_length=5, max_length=5)
     interchange_control_number: str = Field(min_length=9, max_length=9)
@@ -1874,6 +1886,16 @@ class IsaSegment(X12Segment):
         # used to read self.delimiters, which is None on any constructed
         # segment, so a built ISA validated but could not be rendered.
         delimiters = custom_delimiters or X12Delimiters()
+        others = (delimiters.element_separator, delimiters.segment_terminator)
+        if (
+            self.component_element_separator in others
+            or self.repetition_separator in others
+            or self.component_element_separator == self.repetition_separator
+        ):
+            raise ValueError(
+                "ISA11 and ISA16 must differ from each other and from the element "
+                "separator and segment terminator"
+            )
         x12_string: str = super().x12(custom_delimiters)
         segment_fields = x12_string.split(delimiters.element_separator)
 

@@ -26,6 +26,7 @@ need not be.
 from __future__ import annotations
 
 import functools
+import json
 from typing import Any, Dict, List, Optional
 
 from . import __version__
@@ -49,6 +50,8 @@ reproducible from a seed; prefer them over inventing X12 by hand.
 #: can be several times its input (parse_x12 returns about 8x as JSON), and
 #: it all lands in the assistant's context.
 MAX_INPUT_CHARS = 5_000_000
+#: The most parse_x12 returns, in characters of JSON.
+MAX_OUTPUT_CHARS = 2_000_000
 
 
 def _read(x12: str) -> List[Any]:
@@ -134,13 +137,28 @@ def parse_x12(x12: str) -> Dict[str, Any]:
         models = _read(x12)
     except READ_ERRORS as error:
         return {"transactions": [], "errors": _errors(error)}
-    return {
-        "transactions": [
-            model.model_dump(mode="json", exclude_unset=True, exclude_none=True)
-            for model in models
-        ],
-        "errors": [],
-    }
+    transactions = [
+        model.model_dump(mode="json", exclude_unset=True, exclude_none=True)
+        for model in models
+    ]
+    # The full structure is several times the size of the file, and all of it
+    # would land in the assistant's context: past the cap, answer with a
+    # pointer to the smaller tools instead.
+    if len(json.dumps(transactions)) > MAX_OUTPUT_CHARS:
+        return {
+            "transactions": [],
+            "errors": [
+                {
+                    "location": "",
+                    "message": (
+                        f"the full structure is larger than {MAX_OUTPUT_CHARS:,} "
+                        "characters; use list_claims for a summary, or "
+                        "validate_x12, or send fewer transactions"
+                    ),
+                }
+            ],
+        }
+    return {"transactions": transactions, "errors": []}
 
 
 def _name(parts) -> Optional[str]:

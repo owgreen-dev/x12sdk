@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, get_args
 
 from pydantic import ValidationError
 
-from .io import X12SegmentReader, write_transactions
+from .io import X12SegmentReader, _invisible_characters, write_transactions
 from .models import X12SegmentGroup
 from .parsing import (
     X12LostSegmentsException,
@@ -120,9 +120,13 @@ class _Interchange:
 
 def _read(source: str, allow_paths: bool) -> _Interchange:
     """Splits an interchange into its groups and transaction sets."""
-    with X12SegmentReader(source, allow_paths=allow_paths) as reader:
+    with X12SegmentReader(
+        source, allow_paths=allow_paths, _check_characters=False
+    ) as reader:
         try:
-            segments = [(name, fields) for name, fields in reader.segments() if name]
+            # Every segment is kept, including one with no identifier: it is
+            # data the envelope must account for, not something to drop.
+            segments = list(reader.segments())
         except X12ParseException as error:
             # unreadable below the envelope (a line break inside a segment)
             raise ValueError(f"not a readable X12 interchange: {error}") from error
@@ -602,10 +606,28 @@ def _check_set(
         result.set_errors.insert(0, "1")
         return result
 
+    invisible = _invisible_characters(delimiters)
     for name, fields in transaction.segments:
         # The segment being read is always the one after the last read, even
         # when reading it fails before the parser counts it.
         position = parser.position + 1
+        bad = [i for i, value in enumerate(fields) if i and invisible.search(value)]
+        if bad:
+            # A control or invisible character: the element is in error (IK4
+            # code 6, invalid character), and its value is never copied.
+            current = parser._context.loop_name
+            found = _SegmentError(
+                name if _SEGMENT_ID.fullmatch(name) else "",
+                position,
+                _loop_id(getattr(current, "value", current)),
+                "8",
+            )
+            found.elements.extend((i, None, "6") for i in bad)
+            if found.segment_id:
+                _merge(result, found)
+            else:
+                result.set_errors.append("5")
+            break
         try:
             parser.parse(name, fields)
         # ValidationError is a ValueError, so it is caught first.
@@ -876,7 +898,17 @@ def acknowledge_999(
         functional group to acknowledge.
     """
     interchange = _read(source, allow_paths)
-    groups = [g for g in interchange.groups if (_element(g.gs, 1) or "") not in ("FA",)]
+    # A group of acknowledgments (GS01 FA, every set a 999 or 997) is not
+    # itself acknowledged. A group labelled FA that holds other sets is.
+    groups = [
+        g
+        for g in interchange.groups
+        if not (
+            (_element(g.gs, 1) or "") == "FA"
+            and g.sets
+            and all(_element(t.st, 1) in ("999", "997") for t in g.sets)
+        )
+    ]
     if not groups:
         raise ValueError("no functional group to acknowledge")
     acknowledgments = []

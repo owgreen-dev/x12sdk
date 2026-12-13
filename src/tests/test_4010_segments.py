@@ -32,7 +32,7 @@ def test_cr7_segment():
 def test_cr6_segment():
     segment_data = {
         "prognosis_indicator": "4",
-        "soc_date": "19941191",
+        "soc_date": "19941111",
         "date_time_period_format_qualifier": "RD8",
         "certification_period": "19941101-19941231",
         "diagnosis_date": "19941015",
@@ -45,5 +45,5 @@ def test_cr6_segment():
     cr6_segment: Cr6Segment = Cr6Segment(**segment_data)
     assert (
         cr6_segment.x12()
-        == "CR6*4*19941191*RD8*19941101-19941231*19941015*N*Y*I*****19941101****A~"
+        == "CR6*4*19941111*RD8*19941101-19941231*19941015*N*Y*I*****19941101****A~"
     )

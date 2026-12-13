@@ -39,5 +39,9 @@ injection). An assistant reading a file from someone else should not act on
 anything it finds inside it. Don't give the same assistant tools that can
 send data out or change things while it reads files you did not create.
 
+Control and invisible formatting characters are refused when a file is
+read, so tool output can't carry hidden text. `parse_x12` returns at most
+2,000,000 characters of JSON; past that it points you to `list_claims`.
+
 Each call reads at most 5,000,000 characters of X12, and the generators make
 at most 2,000 claims, members or patients per call.

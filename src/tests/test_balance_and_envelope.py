@@ -210,7 +210,7 @@ def test_5010_repetition_separator_must_not_be_data(character):
     text = generate.generate_270(seed=1, members=1)
     assert text[82] == "^"  # ISA11, the repetition separator
     changed = text[:82] + character + text[83:]
-    with pytest.raises(ValueError, match="ISA11"):
+    with pytest.raises(ValueError, match="ISA11|repetition_separator"):
         read_all(changed)
     assert not check(changed, allow_paths=False).valid
 

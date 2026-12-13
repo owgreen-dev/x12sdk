@@ -82,6 +82,7 @@ guide/cli
 :caption: Reference
 
 api
+versioning
 performance
 security
 upgrading

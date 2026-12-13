@@ -14,13 +14,28 @@ context manager, the mirror image of :class:`X12ModelReader`.
 import datetime
 import logging
 import os
+import re
+from dataclasses import dataclass
 from io import StringIO, TextIOBase
 from pathlib import Path
-from typing import Dict, Iterable, Iterator, List, Optional, TextIO, Tuple, Union
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    Iterator,
+    List,
+    Optional,
+    TextIO,
+    Tuple,
+    Union,
+)
+
+from pydantic import ValidationError
 
 from .config import IsaDelimiters, TransactionSetVersionIds, get_config
 from .models import X12Delimiters, X12SegmentGroup, X12SegmentName
 from .parsing import (
+    X12LostSegmentsException,
     X12ParseException,
     X12Parser,
     X12UnsupportedException,
@@ -55,7 +70,13 @@ class X12SegmentReader:
     Buffer size is configured using the config/env variable X12_READER_BUFFER_SIZE (default = 1MB).
     """
 
-    def __init__(self, x12_input: str, *, allow_paths: bool = True) -> None:
+    def __init__(
+        self,
+        x12_input: str,
+        *,
+        allow_paths: bool = True,
+        _check_characters: bool = True,
+    ) -> None:
         """
         Initializes the X12SegmentReader with a x12 input.
         The x12 input may be a message payload or a path to a x12 file.
@@ -70,6 +91,9 @@ class X12SegmentReader:
 
         self._x12_input: str = x12_input
         self._allow_paths: bool = allow_paths
+        # The 999 builder reads without the character check, so it can reject
+        # the set the X12 way (IK4 code 6) instead of refusing the file.
+        self._check_characters: bool = _check_characters
 
         # set in __enter__
         self._buffer_size: Optional[int] = None
@@ -126,6 +150,7 @@ class X12SegmentReader:
 
         delimiters: Dict = self._parse_isa_segment()
         self.delimiters = X12Delimiters(**delimiters)
+        self._invisible = _invisible_characters(self.delimiters)
         self._refuse_data_repetition_separator()
 
         return self
@@ -202,13 +227,84 @@ class X12SegmentReader:
                         "a line break inside a segment: X12 data elements "
                         "cannot hold line breaks"
                     )
+                if self._check_characters and self._invisible.search(segment):
+                    raise X12ParseException(
+                        "a control or invisible formatting character inside a "
+                        "segment: X12 data can't hold one, and it could hide text "
+                        "from a reader (or an AI assistant)"
+                    )
                 segment_fields = segment.split(self.delimiters.element_separator)
                 yield (segment_fields[0].upper(), segment_fields)
+
+
+# C0 and C1 controls, DEL, zero-width and bidirectional formatting
+# characters, the byte order mark, and Unicode tag characters.
+_INVISIBLE = (
+    "\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2060-\u2064"
+    "\u2066-\u2069\ufeff\U000e0000-\U000e007f"
+)
+
+
+def _invisible_characters(delimiters: X12Delimiters) -> "re.Pattern":
+    """
+    The characters a segment's data must not hold: controls and invisible
+    formatting, except those the interchange uses as delimiters (some senders
+    use the ASCII separator controls 0x1C to 0x1F).
+    """
+    allowed = {
+        delimiters.element_separator,
+        delimiters.component_separator,
+        delimiters.repetition_separator,
+    }
+    pattern = f"[{_INVISIBLE}]"
+    if allowed & set(map(chr, range(0x20))):
+        excluded = "".join(re.escape(c) for c in allowed)
+        pattern = f"(?![{excluded}])[{_INVISIBLE}]"
+    return re.compile(pattern)
+
+
+@dataclass
+class TransactionFailure:
+    """
+    A transaction set that could not be read, from
+    :meth:`X12ModelReader.lenient_models`.
+
+    ``index`` is the set's position in the interchange, counting from 1, and
+    ``control_number`` its ST02 when that is a plain code. ``error`` says what
+    failed; its message names no file content. When the set was read to its
+    SE but its model failed (validation, or segments it could not place),
+    ``data`` holds the set's parsed records and ``model_class`` its model, so
+    a caller can recover the parts that are valid; otherwise both are None.
+    """
+
+    index: int
+    control_number: Optional[str]
+    error: Exception
+    data: Optional[Dict[str, Any]] = None
+    model_class: Optional[type] = None
+
+
+def _shown_control(value: Optional[str]) -> Optional[str]:
+    """ST02 for a report, when it is a plain code."""
+    if value and re.fullmatch(r"[A-Za-z0-9]{1,9}", value):
+        return value
+    return None
 
 
 def _field(segment_fields: List[str], index: int) -> str:
     """An element of a control segment, or "" when the segment is too short."""
     return segment_fields[index].strip() if len(segment_fields) > index else ""
+
+
+def _is_date(value: str) -> bool:
+    """A real CCYYMMDD date in ASCII digits."""
+    if not re.fullmatch(r"[0-9]{8}", value):
+        return False
+    try:
+        datetime.datetime.strptime(value, "%Y%m%d")
+    except ValueError:
+        return False
+    return True
 
 
 class _EnvelopeCheck:
@@ -272,6 +368,8 @@ class _EnvelopeCheck:
             if self.in_group:
                 self._refuse("a GS segment comes before the previous GE")
             self.in_group = True
+            if not _is_date(_field(segment_fields, 4)):
+                self._refuse("GS04 is not a date (CCYYMMDD)")
             self.gs_control = _field(segment_fields, 6)
             self.group_controls = set()
             self.groups += 1
@@ -427,10 +525,31 @@ class X12ModelReader:
 
         :return: X12SegmentGroup model iterator
         """
+        yield from self._stream(lenient=False)
+
+    def lenient_models(self) -> Iterator[Union[X12SegmentGroup, "TransactionFailure"]]:
+        """
+        Like :meth:`models`, but a transaction set that fails is reported as a
+        :class:`TransactionFailure` and reading carries on with the next set,
+        instead of stopping at the first error.
+
+        Envelope problems (a missing SE, wrong GE or IEA counts, data after the
+        IEA, a line break or hidden character inside a segment) still raise:
+        the file as a whole can't be trusted then. A failure keeps the set's
+        records when they were all read, so a caller can recover its valid
+        parts; one that does must check that each part holds every segment
+        read for it (see :func:`x12sdk.tables.read_lines`).
+        """
+        yield from self._stream(lenient=True)
+
+    def _stream(self, lenient: bool) -> Iterator[Any]:
         version: Optional[str] = None
         transaction_code: Optional[str] = None
         envelope = _EnvelopeCheck()
         parser: Optional[X12Parser] = None
+        index = 0
+        control: Optional[str] = None
+        pending: Optional[TransactionFailure] = None
 
         for segment_name, segment_fields in self._x12_segment_reader.segments():
             envelope.see(segment_name, segment_fields)
@@ -441,6 +560,19 @@ class X12ModelReader:
                 )
 
             if self._is_control_segment(segment_name):
+                continue
+
+            if self._is_transaction_header(segment_name):
+                index += 1
+                control = _field(segment_fields, 2)
+                pending = None
+
+            if pending is not None:
+                # the rest of a failed set, up to its SE
+                if segment_name == "SE":
+                    envelope.closed_set()
+                    yield pending
+                    pending = None
                 continue
 
             try:
@@ -460,14 +592,53 @@ class X12ModelReader:
                 model: X12SegmentGroup = parser.parse(
                     segment_name, segment_fields, self.output_delimiters
                 )
-            except X12ParseException:
-                raise
-            except KeyError as error:
-                # An unsupported set, version or segment. The messages these
-                # raise name no file content (see create_parser and
-                # _lookup_segment_model), so they are kept.
-                detail = error.args[0] if error.args else "unsupported input"
-                raise X12UnsupportedException(str(detail)) from error
+            except X12LostSegmentsException as error:
+                if not lenient:
+                    raise
+                envelope.closed_set()
+                # the records are kept so a caller can recover the parts that
+                # hold every segment read for them (and only those)
+                yield TransactionFailure(
+                    index,
+                    _shown_control(control),
+                    error,
+                    data=parser._context.transaction_data,
+                    model_class=parser._transaction_model,
+                )
+                continue
+            except ValidationError as error:
+                # raised when the set closes: its records are still in the
+                # parser, so a caller can recover the parts that are valid
+                if not lenient:
+                    raise
+                envelope.closed_set()
+                yield TransactionFailure(
+                    index,
+                    _shown_control(control),
+                    error,
+                    data=parser._context.transaction_data,
+                    model_class=parser._transaction_model,
+                )
+                continue
+            except (X12ParseException, KeyError, ValueError, IndexError) as error:
+                if isinstance(error, KeyError) and not isinstance(
+                    error, X12ParseException
+                ):
+                    # An unsupported set, version or segment. The messages
+                    # these raise name no file content (see create_parser and
+                    # _lookup_segment_model), so they are kept.
+                    detail = error.args[0] if error.args else "unsupported input"
+                    error = X12UnsupportedException(str(detail))
+                    if not lenient:
+                        raise error from None
+                elif not lenient:
+                    raise
+                pending = TransactionFailure(index, _shown_control(control), error)
+                if segment_name == "SE":
+                    envelope.closed_set()
+                    yield pending
+                    pending = None
+                continue
             if model:
                 envelope.closed_set()
                 yield model
