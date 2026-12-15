@@ -7,6 +7,11 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Fixed
+
+- A repeated `RDM` segment is refused with a validation error instead of raising
+  `AttributeError`.
+- `x12sdk-table` prints its problem list and exits with status 2 for envelope
+  errors and unplaceable segments, instead of ending in a traceback.
 - **271: a segment that doesn't belong inside loop 2120 is reported by name.**
   A segment such as `REF`, `DTP`, `MSG` or `AMT` after the `NM1` of loop 2120C
   or 2120D was refused only as a segment-count mismatch, or as a segment that

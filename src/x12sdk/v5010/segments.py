@@ -3116,6 +3116,9 @@ class RdmSegment(X12Segment):
     @classmethod
     def validate_remittance_destination(cls, values):
         """Validates that appropriate fields are populated"""
+        if not isinstance(values, dict):
+            # a repeated RDM segment arrives as a list
+            raise ValueError("RDM segment is repeated; it may appear only once")
         code = values.get("report_transmission_code")
 
         if code == "BM" and not values.get("name"):

@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 from pydantic import ValidationError
 
 from .io import TransactionFailure, X12ModelReader
+from .parsing import X12ParseException
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -710,7 +711,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     errors: List[RowError] = []
     try:
         count = write_csv(args.file, buffer, strict=not args.lenient, errors=errors)
-    except (ValueError, KeyError) as error:
+    except (ValueError, KeyError, X12ParseException) as error:
         print("x12sdk-table: the file could not be read:", file=sys.stderr)
         for problem in _problems(error):
             where = f"{problem.location}: " if problem.location else ""
