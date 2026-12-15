@@ -6,6 +6,13 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Fixed
+- **271: a segment that doesn't belong inside loop 2120 is reported by name.**
+  A segment such as `REF`, `DTP`, `MSG` or `AMT` after the `NM1` of loop 2120C
+  or 2120D was refused only as a segment-count mismatch, or as a segment that
+  could not be placed. The error now names the segment and the loop. No file is
+  newly rejected.
+
 ## 3.3.0 — 2026-12-13
 
 Thanks to [jcc004](https://github.com/jcc004) for six contributions to this
