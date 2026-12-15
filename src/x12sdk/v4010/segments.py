@@ -32,6 +32,7 @@ from pydantic import (
 
 from x12sdk.models import X12Delimiters, X12Segment, X12SegmentName
 from x12sdk.support import parse_interchange_date, parse_x12_date
+from x12sdk.v5010.code_tables import check_service_type_codes
 from x12sdk.validators import validate_date_field
 
 
@@ -1300,7 +1301,8 @@ class EbSegment(X12Segment):
     segment_name: X12SegmentName = X12SegmentName.EB
     eligibility_benefit_information: EligibilityBenefitInformationCode
     coverage_level_code: Optional[CoverageLevelCode] = None
-    service_type_code: Optional[List[ServiceTypeCode]] = None
+    # a known code, or any other value of one or two characters
+    service_type_code: Optional[List[Union[ServiceTypeCode, str]]] = None
     insurance_type_code: Optional[InsuranceTypeCode] = None
     plan_coverage_description: Optional[str] = None
     time_period_qualifier: Optional[TimePeriodQualifier] = None
@@ -1318,6 +1320,11 @@ class EbSegment(X12Segment):
     diagnosis_code_pointer: Optional[List[str]] = Field(
         None, json_schema_extra={"is_component": True}
     )
+
+    @field_validator("service_type_code")
+    def validate_service_type_code(cls, values):
+        # an empty list was accepted before the values were opened, and stays so
+        return check_service_type_codes(values) if values else values
 
     @model_validator(mode="after")
     def validate_quantity(self):

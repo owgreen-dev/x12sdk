@@ -1452,6 +1452,7 @@ class HcpSegment(X12Segment):
         PRICED_AT_CONTRACTUAL_PERCENTAGE = "03"
         BUNDLED_PRICING = "04"
         PEER_REVIEW_PRICING = "05"
+        PER_DIEM_PRICING = "06"
         FLAT_RATE_PRICING = "07"
         COMBINATION_PRICING = "08"
         MATERNITY_PRICING = "09"

@@ -12,6 +12,17 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   or 2120D was refused only as a segment-count mismatch, or as a segment that
   could not be placed. The error now names the segment and the loop. No file is
   newly rejected.
+- **Two more code lists no longer reject valid files.** Inputs that were
+  rejected are now accepted.
+  - The 5010 `HcpSegment` accepts HCP01 `06` (per diem). It was missing from
+    that list only, so an 837P or 837D claim or service line, or an 837I
+    service line, that used it was rejected.
+  - The 4010 `EbSegment` (EB03) accepts any value of one or two characters in
+    each repetition, and keeps an empty repetition, as the 5010 segment does.
+    A longer value, or an element that is empty throughout, is still
+    rejected; an empty list given in code is still accepted.
+  - The JSON schema of the 4010 EB03 field is now a string type rather than a
+    fixed list.
 
 ## 3.3.0 — 2026-12-13
 
