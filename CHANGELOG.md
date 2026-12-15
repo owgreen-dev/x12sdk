@@ -7,11 +7,22 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Fixed
-
-- A repeated `RDM` segment is refused with a validation error instead of raising
-  `AttributeError`.
-- `x12sdk-table` prints its problem list and exits with status 2 for envelope
-  errors and unplaceable segments, instead of ending in a traceback.
+- **Lenient 835 reading names every claim it leaves out** (#90, from #83).
+  Claims that were returned as rows before may now be left out, each
+  reported with its CLP01.
+  - When an `LX`, or a segment directly under it, can't be read, the claims
+    under that `LX` are left out.
+  - When a repeated payer or payee block replaced an earlier one, so segments
+    read are missing from the records, no claim of that set is returned.
+  - The SE segment count and LX number checks still run when a claim fails,
+    and the count is taken from the segments read.
+  - New: `TransactionFailure.segments_read`, the number of segments read for
+    a set whose records are kept.
+- **A repeated `RDM` segment is refused with a validation error** instead of
+  raising `AttributeError` (#89, from #83).
+- **`x12sdk-table` reports envelope errors and unplaceable segments cleanly**:
+  it prints its problem list and exits with status 2, instead of ending in a
+  traceback (#89).
 - **271: a segment that doesn't belong inside loop 2120 is reported by name.**
   A segment such as `REF`, `DTP`, `MSG` or `AMT` after the `NM1` of loop 2120C
   or 2120D was refused only as a segment-count mismatch, or as a segment that

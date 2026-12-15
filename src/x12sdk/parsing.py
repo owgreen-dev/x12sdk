@@ -424,10 +424,10 @@ class X12Parser(ABC):
         if self._is_final_segment(segment_name):
             self._context.mark_transaction_complete()
             model: X12SegmentGroup = self.load_model()
-            received, self._received = self._received, 0
-            # checked before the reset, so a refused set's records stay in
-            # the context for callers that report where the loss was
-            self._refuse_lost_segments(model, received)
+            # checked before the reset, so a refused set's records and count stay
+            # for callers that report where the loss was
+            self._refuse_lost_segments(model, self._received)
+            self._received = 0
             self._context.reset_transaction()
             return model
 

@@ -15,7 +15,7 @@ import datetime
 import logging
 import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from io import StringIO, TextIOBase
 from pathlib import Path
 from typing import (
@@ -283,6 +283,8 @@ class TransactionFailure:
     error: Exception
     data: Optional[Dict[str, Any]] = None
     model_class: Optional[type] = None
+    #: segments read for the set, ST to SE, or None where they were not counted
+    segments_read: Optional[int] = field(default=None, repr=False)
 
 
 def _shown_control(value: Optional[str]) -> Optional[str]:
@@ -538,8 +540,10 @@ class X12ModelReader:
         IEA, a line break or hidden character inside a segment) still raise:
         the file as a whole can't be trusted then. A failure keeps the set's
         records when they were all read, so a caller can recover its valid
-        parts; one that does must check that each part holds every segment
-        read for it (see :func:`x12sdk.tables.read_lines`).
+        parts; one that does must first compare ``segments_read`` with the
+        segments in ``data`` (a repeated block can replace an earlier one), and
+        then check that each part holds every segment read for it (see
+        :func:`x12sdk.tables.read_lines`).
         """
         yield from self._stream(lenient=True)
 
@@ -605,6 +609,7 @@ class X12ModelReader:
                     error,
                     data=parser._context.transaction_data,
                     model_class=parser._transaction_model,
+                    segments_read=parser._received,
                 )
                 continue
             except ValidationError as error:
@@ -619,6 +624,7 @@ class X12ModelReader:
                     error,
                     data=parser._context.transaction_data,
                     model_class=parser._transaction_model,
+                    segments_read=parser._received,
                 )
                 continue
             except (X12ParseException, KeyError, ValueError, IndexError) as error:

@@ -435,6 +435,7 @@ def _holds_all(model: Any, raw: Any) -> bool:
     return count_segments(model.model_dump()) == _records(raw)
 
 
+SEGMENT_COUNT = "SE segment count"
 LOST = "segments could not be placed in the loops, so this part would lose data"
 
 
@@ -455,8 +456,32 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
 
     claim_level = re.compile(r"^loop_2000\.\d+\.loop_2100\.\d+")
     for problem in _problems(failure.error):
-        if not claim_level.match(problem.location):
+        # the model counts only the segments it kept; recounted below
+        if not claim_level.match(problem.location) and not (
+            problem.message.startswith(SEGMENT_COUNT)
+        ):
             record(problem.location, problem.message)
+
+    # checks on the whole set don't run when a part of it fails validation
+    read = failure.segments_read
+    if read is None:
+        read = _records(data)
+    if isinstance(failure.error, ValidationError):
+        try:
+            footer = loops.Footer.model_validate(data.get("footer") or {})
+        except ValidationError:
+            pass  # reported above
+        else:
+            stated = footer.se_segment.transaction_segment_count
+            if stated != read:
+                record("", f"{SEGMENT_COUNT} {stated} != actual count {read}")
+    if read != _records(data):
+        # a later block replaced an earlier one: data is not what was read
+        record("", LOST)
+        for i, lx in enumerate(data.get("loop_2000") or []):
+            for j, claim in enumerate(lx.get("loop_2100") or []):
+                record(f"loop_2000.{i}.loop_2100.{j}", LOST, _claim_number(claim))
+        return None, errors
 
     parts: Dict[str, Any] = {}
     for name, cls in (
@@ -477,6 +502,21 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
 
     kept = []
     for i, lx in enumerate(data.get("loop_2000") or []):
+        # the LX's own segments first: without them none of its claims is whole
+        own = dict(lx, loop_2100=[])
+        try:
+            broken = not _holds_all(loops.Loop2000.model_validate(own), own)
+            reasons = [LOST] if broken else []
+        except ValidationError as error:
+            reasons = [p.message for p in _problems(error)]
+        if reasons:
+            claims = lx.get("loop_2100") or []
+            for j, claim in enumerate(claims):
+                where = f"loop_2000.{i}.loop_2100.{j}"
+                record(where, reasons[0], _claim_number(claim))
+            if not claims and reasons == [LOST]:
+                record(f"loop_2000.{i}", LOST)
+            continue
         good = []
         for j, claim in enumerate(lx.get("loop_2100") or []):
             try:
@@ -499,13 +539,26 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
                 record(f"loop_2000.{i}.{problem.location}", problem.message)
 
     model = model_class.model_construct(loop_2000=kept, **parts)
+    # LX numbers are compared across every LX read, kept or not
+    lines = []
+    for lx in data.get("loop_2000") or []:
+        try:
+            segment = loops.LxSegment.model_validate(lx.get("lx_segment"))
+        except ValidationError:
+            continue  # reported with its claims
+        lines.append(loops.Loop2000.model_construct(lx_segment=segment))
+
     # the payment total can't balance once a claim is left out; say so once
-    try:
-        model.validate_payment_total()
-    except ValueError as error:
-        message = str(error)
-        if not any(e.message == message for e in errors):
-            record("header.bpr_segment", message)
+    for location, check in (
+        ("loop_2000", model_class.model_construct(loop_2000=lines).validate_lx_header),
+        ("header.bpr_segment", model.validate_payment_total),
+    ):
+        try:
+            check()
+        except ValueError as error:
+            message = str(error)
+            if not any(e.message == message for e in errors):
+                record(location, message)
     return model, errors
 
 
