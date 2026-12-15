@@ -45,6 +45,7 @@ from typing import Any, Dict, Iterator, List, Optional, Sequence, TextIO, Tuple
 from pydantic import ValidationError
 
 from .io import TransactionFailure, X12ModelReader
+from .parsing import X12UnsupportedException
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -520,7 +521,9 @@ def _lenient_transactions(source, allow_paths: bool, errors: List[RowError]):
                 if isinstance((item.data or {}).get("header"), dict)
                 else {}
             ).get("transaction_set_identifier_code")
-            if item.data is not None and code == "835":
+            # an unknown segment is missing from data, so no claim is known whole
+            unknown = isinstance(item.error, X12UnsupportedException)
+            if item.data is not None and code == "835" and not unknown:
                 model, found = _recover_835(item)
                 errors.extend(found)
                 if model is not None:

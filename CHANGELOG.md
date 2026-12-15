@@ -6,6 +6,13 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Changed
+
+- `lenient_models()` now fills `TransactionFailure.data` and `model_class` for a
+  set that holds a segment its model does not have. The unknown segment is not
+  in `data`, and later segments can sit under an earlier loop, so no part of it
+  can be assumed complete. The table functions still give no rows for such a set.
+
 ### Fixed
 - **271: a segment that doesn't belong inside loop 2120 is reported by name.**
   A segment such as `REF`, `DTP`, `MSG` or `AMT` after the `NM1` of loop 2120C

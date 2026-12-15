@@ -273,9 +273,15 @@ class TransactionFailure:
     ``index`` is the set's position in the interchange, counting from 1, and
     ``control_number`` its ST02 when that is a plain code. ``error`` says what
     failed; its message names no file content. When the set was read to its
-    SE but its model failed (validation, or segments it could not place),
-    ``data`` holds the set's parsed records and ``model_class`` its model, so
-    a caller can recover the parts that are valid; otherwise both are None.
+    SE but its model failed (validation, segments it could not place, or a
+    segment the model does not have), ``data`` holds the set's parsed records
+    and ``model_class`` its model, so a caller can recover the parts that are
+    valid; otherwise both are None.
+
+    For an unknown segment, ``data`` is what could be read around it: the
+    segment is not there, and if it stood for a real one (a misspelled
+    identifier), segments that followed it can sit under an earlier loop. No
+    part of such data can be assumed complete or correctly placed.
     """
 
     index: int
@@ -539,7 +545,8 @@ class X12ModelReader:
         the file as a whole can't be trusted then. A failure keeps the set's
         records when they were all read, so a caller can recover its valid
         parts; one that does must check that each part holds every segment
-        read for it (see :func:`x12sdk.tables.read_lines`).
+        read for it (see :func:`x12sdk.tables.read_lines`). That check is not
+        enough for an unknown segment (see :class:`TransactionFailure`).
         """
         yield from self._stream(lenient=True)
 
@@ -551,6 +558,7 @@ class X12ModelReader:
         index = 0
         control: Optional[str] = None
         pending: Optional[TransactionFailure] = None
+        reading_on = False  # past an unknown segment, to keep the set's records
 
         for segment_name, segment_fields in self._x12_segment_reader.segments():
             envelope.see(segment_name, segment_fields)
@@ -567,10 +575,25 @@ class X12ModelReader:
                 index += 1
                 control = _field(segment_fields, 2)
                 pending = None
+                reading_on = False
 
             if pending is not None:
                 # the rest of a failed set, up to its SE
+                if reading_on and segment_name in parser._segment_models:
+                    try:
+                        parser.parse(
+                            segment_name, segment_fields, self.output_delimiters
+                        )
+                    except (X12LostSegmentsException, ValidationError):
+                        pass  # expected at SE: the unknown segment is missing
+                    except Exception:
+                        # the set has already failed; keeping its records is
+                        # best effort and must not stop the read
+                        reading_on = False
                 if segment_name == "SE":
+                    if reading_on:
+                        pending.data = parser._context.transaction_data
+                        pending.model_class = parser._transaction_model
                     envelope.closed_set()
                     yield pending
                     pending = None
@@ -635,6 +658,11 @@ class X12ModelReader:
                 elif not lenient:
                     raise
                 pending = TransactionFailure(index, _shown_control(control), error)
+                reading_on = (
+                    not self._is_transaction_header(segment_name)
+                    and segment_name != "SE"
+                    and segment_name not in parser._segment_models
+                )
                 if segment_name == "SE":
                     envelope.closed_set()
                     yield pending
