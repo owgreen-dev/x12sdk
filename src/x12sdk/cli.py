@@ -10,10 +10,13 @@ Usage:
 
 import argparse
 import json
+import sys
 from typing import List
 
 from .encoding import X12JsonEncoder
 from .io import X12ModelReader, X12SegmentReader
+from .parsing import X12ParseException
+from .validation import problems
 
 CLI_DESCRIPTION = """
 The x12sdk CLI parses and validates X12 messages.
@@ -109,7 +112,7 @@ def _parse_models(
         return models
 
 
-def main():
+def main() -> int:
     """
     CLI module entrypoint
     """
@@ -119,10 +122,17 @@ def main():
     if args.segment and args.delimiters:
         parser.error("-s (segment mode) does not support -d (output delimiters)")
 
-    if args.segment:
-        x12_data = _parse_segments(args.file)
-    else:
-        x12_data = _parse_models(args.file, args.exclude, args.delimiters)
+    try:
+        if args.segment:
+            x12_data = _parse_segments(args.file)
+        else:
+            x12_data = _parse_models(args.file, args.exclude, args.delimiters)
+    except (ValueError, KeyError, OSError, X12ParseException) as error:
+        print("x12sdk: the file could not be read:", file=sys.stderr)
+        for problem in problems(error):
+            where = f"{problem.location}: " if problem.location else ""
+            print(f"  {where}{problem.message}", file=sys.stderr)
+        return 2
 
     json_opts = {"cls": X12JsonEncoder}
 
@@ -131,3 +141,4 @@ def main():
 
     x12_json = json.dumps(x12_data, **json_opts)
     print(x12_json)
+    return 0

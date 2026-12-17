@@ -7,6 +7,9 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Fixed
+- **`x12sdk` reports a file it cannot read cleanly**: it prints a problem list
+  on standard error and exits with status 2, instead of ending in a traceback
+  with status 1.
 - **Lenient 835 reading names every claim it leaves out** (#90, from #83).
   Claims that were returned as rows before may now be left out, each
   reported with its CLP01.
