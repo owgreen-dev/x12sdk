@@ -2,7 +2,9 @@
 
 Dates are intentions, not promises; the [changelog](CHANGELOG.md) is the
 record. A minor release goes out about once a month, when a useful set of
-changes is ready. Patch releases are for bugs only.
+changes is ready. Patch releases are for bugs only. From 2027 the pace is
+steadier: at most one large addition, such as a new transaction set, per
+minor release.
 
 **3.x is the stable line.** Minor releases only add things. Anything that
 could break code waits for 4.0, which comes no earlier than December 2027
@@ -45,7 +47,7 @@ if someone wants it, which could be you. **Shipped** is done.
   - non-USD currencies in CUR ([#7](https://github.com/owgreen-dev/x12sdk/issues/7)):
     CUR already accepted any currency code, and a sample and tests were
     added (#51).
-- **Committed, 3.3.0:**
+- **Shipped, 3.3.0** ([advisory GHSA-234j-8gcp-9rp3](https://github.com/owgreen-dev/x12sdk/security/advisories/GHSA-234j-8gcp-9rp3)):
   - the 277CA claim acknowledgment (005010X214);
   - 999 and TA1 acknowledgments for a received interchange (planned for Q1
     2027, done early);
@@ -57,19 +59,13 @@ if someone wants it, which could be you. **Shipped** is done.
 
 ## Q1 2027
 
-- **Committed:** the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4)).
-- **Committed:** the 820 premium payment ([#3](https://github.com/owgreen-dev/x12sdk/issues/3)).
-- **Committed:** denial analytics carry RARC remark codes, and the reason-code
-  category table gets a documented override API.
-- **Committed:** claim pairs can follow published administrative denial rules
-  instead of random outcomes: a claim filed too late, missing required
-  information, lacking a required authorization, or for a service the plan
-  does not cover. Each rule fires on something visible in the claim and is
-  documented alongside the data. Rules about the care itself or a provider's
-  billing patterns are out of scope.
+- **Committed, January (3.4.0):** what is already on `main`: lenient
+  reading names every claim it leaves out, clean errors from the command
+  line tools, and the code-list fixes from outside contributors. No new
+  transaction set.
+- **Committed, February:** the 820 premium payment ([#3](https://github.com/owgreen-dev/x12sdk/issues/3)).
+- **Committed, March:** the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4)).
 - **Target:**
-  - the 837 generators emit coordination-of-benefits loops;
-  - an `enrollees()` accessor on the 834;
   - the audit suite's backtest run on a schedule against the previous tag;
   - a written decision on the two 4010 implementations (maintained, no new
     features).
@@ -77,6 +73,17 @@ if someone wants it, which could be you. **Shipped** is done.
 
 ## Q2 2027
 
+- **Target** (moved from Q1 2027 to keep one large addition per release):
+  - denial analytics carry RARC remark codes, and the reason-code category
+    table gets a documented override API;
+  - claim pairs can follow published administrative denial rules instead of
+    random outcomes: a claim filed too late, missing required information,
+    lacking a required authorization, or for a service the plan does not
+    cover. Each rule fires on something visible in the claim and is
+    documented alongside the data. Rules about the care itself or a
+    provider's billing patterns are out of scope;
+  - the 837 generators emit coordination-of-benefits loops;
+  - an `enrollees()` accessor on the 834.
 - **Committed, a 3.x minor:** composite fields as models with named parts
   ([#6](https://github.com/owgreen-dev/x12sdk/issues/6)), offered alongside
   the current strings. The string form is deprecated with a warning, and
@@ -98,7 +105,7 @@ if someone wants it, which could be you. **Shipped** is done.
 - **Target:** a release reserved for what external contributors need.
 - **Target:** a fifth leg for the audit suite, for whichever bug class the
   year surfaces that the four legs miss.
-- **Committed, 3.5.0:** a one-year retrospective and the next roadmap.
+- **Committed:** a one-year retrospective and the next roadmap.
 - **Committed:** the 4.0 announcement and migration guide, published at
   least one minor release before 4.0.
 - **Out of scope, recorded so it is not re-litigated:** NCPDP and the 275
