@@ -1,10 +1,12 @@
 # Roadmap
 
 Dates are intentions, not promises; the [changelog](CHANGELOG.md) is the
-record. A minor release goes out about once a month, when a useful set of
-changes is ready. Patch releases are for bugs only. From 2027 the pace is
-steadier: at most one large addition, such as a new transaction set, per
-minor release.
+record. A minor release goes out when a feature is ready and verified, and
+at least once a month. Patch releases are for bugs, at any time. A release is
+ready when CI, the audit suite (including its outside check against pyx12)
+and the public API check all pass. The limit on the pace is that
+verification, not the calendar, and nothing in a 3.x release breaks code
+written for an earlier 3.x, so there is no need to take every release.
 
 **3.x is the stable line.** Minor releases only add things. Anything that
 could break code waits for 4.0, which comes no earlier than December 2027
@@ -59,12 +61,27 @@ if someone wants it, which could be you. **Shipped** is done.
 
 ## Q1 2027
 
-- **Committed, January (3.4.0):** what is already on `main`: lenient
+- **Committed, early January (3.4.0):** what is already on `main`: lenient
   reading names every claim it leaves out, clean errors from the command
-  line tools, and the code-list fixes from outside contributors. No new
-  transaction set.
-- **Committed, February:** the 820 premium payment ([#3](https://github.com/owgreen-dev/x12sdk/issues/3)).
-- **Committed, March:** the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4)).
+  line tools, and the code-list fixes from outside contributors. Generated
+  835, 834 and 837I files follow the implementation guides more closely,
+  checked by a new fifth audit leg that runs every generator through pyx12.
+- **Committed, January:** four more MCP tools: explain a file's problems in
+  plain language, build its 999 or TA1 acknowledgment, summarize the denials
+  in a remittance, and match claims to remittances. A guide to reading an 835
+  into a DataFrame.
+- **Committed, February:**
+  - the 820 premium payment ([#3](https://github.com/owgreen-dev/x12sdk/issues/3));
+  - a corruption mode for the generators: deliberately invalid files with the
+    defect named, for testing error handling, and an invalid split in the
+    Hugging Face dataset;
+  - a guide for moving from edi-835-parser.
+- **Committed, March:**
+  - the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4));
+  - the 834 as data: an `enrollees()` accessor, the 834 in `x12sdk-table`,
+    and a comparison of two 834 files that lists who was added, ended or
+    changed, also as an MCP tool;
+  - a guide for moving from badX12.
 - **Target:**
   - the audit suite's backtest run on a schedule against the previous tag;
   - a written decision on the two 4010 implementations (maintained, no new
@@ -73,7 +90,7 @@ if someone wants it, which could be you. **Shipped** is done.
 
 ## Q2 2027
 
-- **Target** (moved from Q1 2027 to keep one large addition per release):
+- **Target:**
   - denial analytics carry RARC remark codes, and the reason-code category
     table gets a documented override API;
   - claim pairs can follow published administrative denial rules instead of
@@ -82,18 +99,14 @@ if someone wants it, which could be you. **Shipped** is done.
     cover. Each rule fires on something visible in the claim and is
     documented alongside the data. Rules about the care itself or a
     provider's billing patterns are out of scope;
-  - the 837 generators emit coordination-of-benefits loops;
-  - an `enrollees()` accessor on the 834.
+  - the 837 generators emit coordination-of-benefits loops.
 - **Committed, a 3.x minor:** composite fields as models with named parts
   ([#6](https://github.com/owgreen-dev/x12sdk/issues/6)), offered alongside
   the current strings. The string form is deprecated with a warning, and
   removed only in 4.0.
 - **Committed:** Python 3.10 (end of life October 2026) is deprecated with a
   warning. Support ends in 4.0.
-- **Target:**
-  - a corruption mode for the generators, producing deliberately invalid
-    files with the defect named, for testing error handling;
-  - Python 3.15 beta in the matrix.
+- **Target:** Python 3.15 beta in the matrix.
 - **Target:** descriptive analytics beyond denials: provider- and
   procedure-level aggregates over claims and remittances. Descriptive only;
   no clinical rules and no fraud scoring live here.
@@ -103,8 +116,8 @@ if someone wants it, which could be you. **Shipped** is done.
 ## Q3 2027
 
 - **Target:** a release reserved for what external contributors need.
-- **Target:** a fifth leg for the audit suite, for whichever bug class the
-  year surfaces that the four legs miss.
+- **Target:** extend the outside check (audit leg 5, added in Q1) to every
+  set an independent validator can cover.
 - **Committed:** a one-year retrospective and the next roadmap.
 - **Committed:** the 4.0 announcement and migration guide, published at
   least one minor release before 4.0.
@@ -120,6 +133,8 @@ if someone wants it, which could be you. **Shipped** is done.
   - `x12sdk` exits with status 2 for a file it cannot read, matching
     `x12sdk-table`, and `x12sdk-table` exits with status 2, not 1, for a
     file it cannot open;
+  - an 835 without BPR16, which the guide requires, is refused when read
+    (generated files carry it from 3.4.0);
   - every queued reader-visible correction lands, with the migration guide.
 
 ## Contributing to any of it
