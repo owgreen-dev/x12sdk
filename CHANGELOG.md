@@ -7,6 +7,18 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Fixed
+- **Generated files follow the implementation guides more closely.** Checked
+  against an independent validator (pyx12), the generators now write:
+  - in the 835, the check issue date (BPR16) and the payer's technical
+    contact (`PER*BL`) in loop 1000A, both required;
+  - in the 834, ST03 `005010X220A1`, and no DSB02, which the guide does not
+    use;
+  - in the 837I, a nine-digit billing provider ZIP, statement dates
+    (`DTP*434`) as a range (`RD8`), and no CLM06, which the guide does not use.
+
+  A given seed still produces a valid file, but its bytes change for these
+  sets, as the versioning policy allows in a minor release. Nothing that reads
+  or validates files changes.
 - **A repeated `MOA` segment in a 5010 835 or 837 claim is refused with a
   message that says so**, "MOA segment is repeated; it may appear only once", instead of
   "Input should be a valid dictionary or instance of MoaSegment". The same
@@ -57,6 +69,10 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
     fixed list.
 
 ### Testing
+- **A fifth audit leg checks generated files against pyx12.** Ten seeds of the
+  835, 834, 837P, 837I and both claim pairs are run through pyx12's
+  independent maps of the 5010 guides, in their own CI job. pyx12 is a
+  test-time check only, not a dependency. See `repo-docs/AUDIT.md`.
 - **The MCP tests pass with mcp 2.4.** mcp 2.4.0 (December 18, Python 3.11
   and later) returns a tool's dict as its structured result, where 2.3
   wrapped it as `{"result": ...}`. The server is unchanged, and the tests

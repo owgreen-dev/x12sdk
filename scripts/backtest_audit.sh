@@ -20,6 +20,11 @@ cp -R "$root/src/tests/audit" "$work/src/tests/audit"
 legs="test_structural.py test_construction.py test_mutation.py"
 if [ -d "$work/src/x12sdk/generate" ]; then
   legs="$legs test_repeat_stress.py"
+  if python -c "import pyx12" 2>/dev/null; then
+    legs="$legs test_pyx12_oracle.py"
+  else
+    echo "note: pyx12 is not installed; outside-check leg skipped"
+  fi
 else
   echo "note: $tag has no x12sdk.generate; repeat-stress leg skipped"
 fi

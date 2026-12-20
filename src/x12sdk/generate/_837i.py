@@ -52,13 +52,18 @@ _SERVICE_LOCATION = "13:A:1"
 _REVENUE_CODE = "0510"
 
 
-def _address(values: ValueFactory) -> Dict:
+def _address(values: ValueFactory, *, zip_plus_four: bool = False) -> Dict:
+    postal_code = values.postal_code()
+    if zip_plus_four:
+        # the billing provider's ZIP must be all nine digits; a fixed +4
+        # keeps the seeded values that follow unchanged
+        postal_code += "0001"
     return {
         "n3_segment": {"address_information_1": values.address()},
         "n4_segment": {
             "city_name": values.city(),
             "state_province_code": values.state(),
-            "postal_code": values.postal_code(),
+            "postal_code": postal_code,
         },
     }
 
@@ -94,17 +99,18 @@ def _claim(claim: ClaimSpec, index: int, values: ValueFactory) -> Loop2300:
             or values.claim_number(index),
             "total_claim_charge_amount": claim.charge,
             "health_care_service_location_information": _SERVICE_LOCATION,
-            "provider_or_supplier_signature_indicator": "Y",
+            # CLM06 (provider signature) is not used on an institutional claim
             "provider_accept_assignment_code": "A",
             "benefit_assignment_certification_indicator": "Y",
             "release_of_information_code": "Y",
         },
         dtp_segment=[
             {
-                # 434: statement dates, the institutional claim's service period
+                # 434: statement dates, the institutional claim's service
+                # period, always a range (RD8); here a one-day stay
                 "date_time_qualifier": "434",
-                "date_time_period_format_qualifier": "D8",
-                "date_time_period": statement_date,
+                "date_time_period_format_qualifier": "RD8",
+                "date_time_period": f"{statement_date}-{statement_date}",
             }
         ],
         cl1_segment={
@@ -290,7 +296,7 @@ def build_837i(
                         "reference_identification_qualifier": "EI",
                         "reference_identification": tax_id,
                     },
-                    **_address(values),
+                    **_address(values, zip_plus_four=True),
                 ),
                 loop_2000b=subscribers,
             )

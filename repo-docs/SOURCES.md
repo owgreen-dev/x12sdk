@@ -10,6 +10,13 @@ What was taken from these sources: segment order, loops and repeats, element
 positions, usage, types and lengths, and bare code values. Enum member names
 and docstrings are written for x12sdk. No prose was copied.
 
+**Test-time check, not a source.** The audit suite's leg 5
+(`src/tests/audit/test_pyx12_oracle.py`) runs generated files through
+[pyx12](https://github.com/azoner/pyx12) (BSD), whose maps of the 5010 guides
+were written independently. Its findings were fixed in the generators from its
+reported element positions and usage codes; nothing of pyx12 is copied or
+vendored, and the package does not depend on it.
+
 ## 999 implementation acknowledgment (005010X231A1) and the TA1 segment
 
 Added in 3.3.0. All sources accessed 2026-12-05.

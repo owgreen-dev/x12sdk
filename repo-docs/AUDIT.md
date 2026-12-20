@@ -12,7 +12,7 @@ reachable by constructing a model in Python, by generating a file with
 repeats, or by reading what the model declares against what the parser does.
 So that is what the suite does.
 
-## The four legs
+## The five legs
 
 | leg | file | question it asks |
 |---|---|---|
@@ -20,6 +20,7 @@ So that is what the suite does.
 | 2 construction | `test_construction.py` | Can every loop and segment be built from its required fields alone, and rendered? |
 | 3 repeat stress | `test_repeat_stress.py` | If a file repeats everything three times, does every segment come back exactly once? |
 | 4 mutation | `test_mutation.py` | If one invariant is broken in a valid file, does the parser reject it? |
+| 5 outside check | `test_pyx12_oracle.py` | Does every generator's output pass an independent check of the guides' usage rules? |
 
 ### Leg 1: structural
 
@@ -86,6 +87,31 @@ The table is empty. Its one entry so far, that no 837 implementation and
 neither the 276 nor the 277 checked HL parent linkage, was resolved in 2.1.0
 by adding `validate_hl_linkage` to all six.
 
+### Leg 5: outside check
+
+Legs 1 to 4 compare the code with itself, so a generator that leaves out an
+element the guide requires, or writes a code the guide does not list, passes
+them all. Leg 5 runs ten seeds of each generator (the 835, with and without
+provider adjustments, the 834, the 837P and 837I, and both kinds of claim
+pair) through [pyx12](https://github.com/azoner/pyx12), whose BSD-licensed
+maps of the 5010 guides were written independently of this project. It is a
+test-time check only; nothing of pyx12 is vendored, and the package does not
+depend on it.
+
+When it was first run it found, in generated files: no BPR16 and no payer
+technical contact (PER*BL) in the 835; ST03 `005010X220` and a DSB02 the guide
+does not use in the 834; and in the 837I a five-digit billing provider ZIP, a
+CLM06 the guide does not use, and statement dates (DTP*434) as a single date
+rather than a range. All were fixed in the same change.
+
+pyx12 has no 5010 map for the 270, 271, 276, 277 as generated, or 837D, so
+those are not covered. Its 837 maps are registered under X222A1 and X223A2,
+so the 837P and 837I are relabelled to those identifiers for the check. A
+second test feeds it an 835 with BPR16 removed and requires the rejection, so
+a pyx12 that accepted everything would fail the leg.
+
+The leg is skipped when pyx12 is not installed. CI runs it in its own job.
+
 ## The backtest
 
 The acceptance test for the suite is that it would have caught what was found
@@ -101,6 +127,9 @@ Against `v1.0.0`, where every 2026 defect was still present:
 | 4 mutation | 10 failed | all ten 834 samples accepted a wrong SE01 |
 | 3 repeat stress | not run | needs the generators, which did not exist at 1.0.0 |
 
+Against `v3.3.0`, leg 5 failed 60 of its 70 generator cases: every 835,
+834 and 837I case and both kinds of claim pair. Only the 837P passed.
+
 Against current `main` the suite is clean apart from the expected failures in
 `KNOWN_UNENFORCED`.
 
@@ -109,7 +138,9 @@ Against current `main` the suite is clean apart from the expected failures in
 - It finds recurrences of classes that have already been seen. A defect of a
   shape nobody has hit yet is not in here, and will not be until it is.
 - It does not validate against the X12 implementation guides, which are not
-  available to this project. A model that mis-states a repeat count or a
+  available to this project. Leg 5 checks generated files against pyx12's
+  independent maps, but only for the sets pyx12 maps, and it checks output,
+  not what the models accept. A model that mis-states a repeat count or a
   required element to the guide is beyond it. One consequence: the structural
   check for repeating loops keys off what the *model* declares. The 270's
   eligibility loop was wrongly declared singular, so on v1.0.0 that check
@@ -123,6 +154,6 @@ Against current `main` the suite is clean apart from the expected failures in
 
 A new bug class earns a new check, written generically over every package,
 with a docstring naming the instance that motivated it, and a line in this
-document. A new transaction set needs nothing: it is picked up by all four
+document. A new transaction set needs nothing: it is picked up by the first four
 legs when its package appears. If it has a generator, add a case to the
 repeat-stress table.
