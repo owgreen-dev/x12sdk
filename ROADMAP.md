@@ -66,18 +66,28 @@ if someone wants it, which could be you. **Shipped** is done.
   line tools, and the code-list fixes from outside contributors. Generated
   835, 834 and 837I files follow the implementation guides more closely,
   checked by a new fifth audit leg that runs every generator through pyx12.
-- **Committed, January:** four more MCP tools: explain a file's problems in
-  plain language, build its 999 or TA1 acknowledgment, summarize the denials
-  in a remittance, and match claims to remittances. A guide to reading an 835
-  into a DataFrame.
+- **Committed, January:**
+  - four more MCP tools: explain a file's problems in plain language, build
+    its 999 or TA1 acknowledgment, summarize the denials in a remittance, and
+    match claims to remittances;
+  - validation reports for CI: each problem labelled with its SNIP level, and
+    `x12sdk-validate` output as JUnit XML or SARIF;
+  - tables as Arrow and Polars as well as pandas, and SQL over a folder of
+    files through DuckDB;
+  - a guide to reading an 835 into a DataFrame.
 - **Committed, February:**
   - the 820 premium payment ([#3](https://github.com/owgreen-dev/x12sdk/issues/3));
   - a corruption mode for the generators: deliberately invalid files with the
     defect named, for testing error handling, and an invalid split in the
     Hugging Face dataset;
+  - the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4)),
+    with generated request and response pairs;
   - a guide for moving from edi-835-parser.
 - **Committed, March:**
-  - the 278 health care services review ([#4](https://github.com/owgreen-dev/x12sdk/issues/4));
+  - **attachments:** the 275 patient information (005010X210) and the 277
+    request for additional information (005010X213), including the binary
+    document segment, with generated request and response pairs that carry
+    placeholder documents;
   - the 834 as data: an `enrollees()` accessor, the 834 in `x12sdk-table`,
     and a comparison of two 834 files that lists who was added, ended or
     changed, also as an MCP tool;
@@ -86,32 +96,46 @@ if someone wants it, which could be you. **Shipped** is done.
   - the audit suite's backtest run on a schedule against the previous tag;
   - a written decision on the two 4010 implementations (maintained, no new
     features).
-- **Possible:** a structural diff of two transactions.
 
 ## Q2 2027
 
-- **Target:**
-  - denial analytics carry RARC remark codes, and the reason-code category
-    table gets a documented override API;
-  - claim pairs can follow published administrative denial rules instead of
-    random outcomes: a claim filed too late, missing required information,
-    lacking a required authorization, or for a service the plan does not
-    cover. Each rule fires on something visible in the claim and is
+- **Committed, April:**
+  - the attachment transactions in the version the 2028 federal rule adopts:
+    the 275 (006020X314) and the 277 request (006020X313), with a guide to
+    moving from 5010;
+  - a claim lifecycle generator: one call produces the 837, its 999 and
+    277CA, any request for additional information and the 275 that answers
+    it, and the 835. Outcomes can follow published administrative denial
+    rules instead of random ones: a claim filed too late, missing required
+    information, lacking a required authorization, or for a service the plan
+    does not cover. Each rule fires on something visible in the claim and is
     documented alongside the data. Rules about the care itself or a
-    provider's billing patterns are out of scope;
-  - the 837 generators emit coordination-of-benefits loops.
+    provider's billing patterns are out of scope.
+- **Committed, April and May: X12 to FHIR** (moved from 2028): the 835 to
+  ExplanationOfBenefit following the CARIN Blue Button guide, the 837 to
+  Claim, the 271 to CoverageEligibilityResponse and the 834 to Coverage, as
+  plain FHIR R4 JSON, checked against a FHIR validator in CI, and as an MCP
+  tool.
 - **Committed, a 3.x minor:** composite fields as models with named parts
   ([#6](https://github.com/owgreen-dev/x12sdk/issues/6)), offered alongside
   the current strings. The string form is deprecated with a warning, and
   removed only in 4.0.
 - **Committed:** Python 3.10 (end of life October 2026) is deprecated with a
   warning. Support ends in 4.0.
-- **Target:** Python 3.15 beta in the matrix.
-- **Target:** descriptive analytics beyond denials: provider- and
-  procedure-level aggregates over claims and remittances. Descriptive only;
-  no clinical rules and no fraud scoring live here.
-- **Possible:** a streaming performance pass for very large files; example
-  notebooks on generated data.
+- **Target:**
+  - masking of patient fields when you work with your own files: keyed
+    tokens and coarser dates, driven by which model fields hold personal
+    data;
+  - a streaming reader for very large files, with a published benchmark;
+  - denial analytics carry RARC remark codes, and the reason-code category
+    table gets a documented override API;
+  - the 837 generators emit coordination-of-benefits loops;
+  - supply-chain checks: OpenSSF Scorecard, signed release attestations, an
+    SBOM, and mutation testing on the validators;
+  - Python 3.15 beta in the matrix.
+- **Possible:** descriptive analytics beyond denials (provider- and
+  procedure-level aggregates; descriptive only, no clinical rules and no
+  fraud scoring); example notebooks on generated data.
 
 ## Q3 2027
 
@@ -121,8 +145,7 @@ if someone wants it, which could be you. **Shipped** is done.
 - **Committed:** a one-year retrospective and the next roadmap.
 - **Committed:** the 4.0 announcement and migration guide, published at
   least one minor release before 4.0.
-- **Out of scope, recorded so it is not re-litigated:** NCPDP and the 275
-  attachment transaction.
+- **Out of scope, recorded so it is not re-litigated:** NCPDP.
 
 ## Q4 2027
 
