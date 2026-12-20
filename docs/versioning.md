@@ -18,7 +18,7 @@ release.
 | Minor (3.4.0) | add API, transaction sets, options and checks; deprecate API with a warning | remove or change covered API |
 | Major (4.0.0) | remove deprecated API; change behaviour, with a migration guide | |
 
-Minor releases come about once a month, when a useful set of changes is ready.
+Minor releases come when a feature is ready and verified, at least once a month. Nothing in a 3.x minor release breaks code written for an earlier 3.x, so there is no need to take every one: pin `x12sdk>=3.4,<4` and upgrade on your own schedule.
 Changes collect under "Unreleased" in the [changelog](https://github.com/owgreen-dev/x12sdk/blob/main/CHANGELOG.md)
 until then. A change that needs testing before it ships goes out as a release
 candidate (`3.4.0rc1`) first.
