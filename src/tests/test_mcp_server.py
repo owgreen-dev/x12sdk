@@ -37,6 +37,16 @@ def server():
     return create_server()
 
 
+def _structured(content):
+    """
+    A tool's structured result. mcp 2.3 wraps a returned dict as
+    {"result": {...}}; mcp 2.4 (Python 3.11+) returns the dict itself.
+    """
+    if isinstance(content, dict) and set(content) == {"result"}:
+        return content["result"]
+    return content
+
+
 def _call(server, name, **arguments):
     """Calls a tool as a client would and returns its structured result."""
 
@@ -45,7 +55,7 @@ def _call(server, name, **arguments):
 
     result = anyio.run(call)
     assert not result.is_error
-    return result.structured_content["result"]
+    return _structured(result.structured_content)
 
 
 def _tools(server):
@@ -231,4 +241,4 @@ def test_the_server_answers_a_real_client_over_stdio():
     init, tools, checked = anyio.run(session_round_trip)
     assert init.server_info.name == "x12sdk"
     assert {tool.name for tool in tools.tools} == TOOL_NAMES
-    assert checked.structured_content["result"]["valid"] is True
+    assert _structured(checked.structured_content)["valid"] is True

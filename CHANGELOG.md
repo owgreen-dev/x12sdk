@@ -40,6 +40,13 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   - The JSON schema of the 4010 EB03 field is now a string type rather than a
     fixed list.
 
+### Testing
+- **The MCP tests pass with mcp 2.4.** mcp 2.4.0 (December 18, Python 3.11
+  and later) returns a tool's dict as its structured result, where 2.3
+  wrapped it as `{"result": ...}`. The server is unchanged, and the tests
+  accept both shapes. An MCP client that reads `structured_content` sees the
+  shape of the mcp version installed with the server.
+
 ## 3.3.0 — 2026-12-13
 
 Thanks to [jcc004](https://github.com/jcc004) for six contributions to this
