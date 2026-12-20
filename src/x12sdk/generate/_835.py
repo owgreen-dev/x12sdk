@@ -9,6 +9,7 @@ uses, then the footer is attached.
 
 from __future__ import annotations
 
+import datetime
 from decimal import Decimal
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -36,6 +37,7 @@ from ..v5010.x12_835_005010X221A1.segments import (
     HeaderStSegment,
     HeaderTrnSegment,
     Loop1000AN1Segment,
+    Loop1000APerSegment,
     Loop1000BN1Segment,
     Loop2100CasSegment,
     Loop2110CasSegment,
@@ -49,6 +51,9 @@ from ._spec import (
     ServiceLineSpec,
 )
 from ._values import ValueFactory
+
+# The epoch every generated service date is drawn back from (see ValueFactory).
+_PAYMENT_DATE = datetime.date(2026, 1, 1)
 
 
 def _cas_segments(adjustments: Sequence[AdjustmentSpec], segment_class):
@@ -192,6 +197,10 @@ def build_835(
                 credit_debit_flag_code="C",
                 # CHK avoids the nine DFI fields that ACH/BOP/FWT make mandatory
                 payment_method_code="CHK",
+                # BPR16 is required: the check issue (or EFT effective) date.
+                # The generators' fixed epoch, so no value is drawn from the
+                # seed and every service date falls before it.
+                eft_effective_date=_PAYMENT_DATE,
             ),
             trn_segment=HeaderTrnSegment(
                 trace_type_code="1",
@@ -210,6 +219,17 @@ def build_835(
                 state_province_code=values.state(),
                 postal_code=values.postal_code(),
             ),
+            # The payer technical contact (PER*BL) is required in loop 1000A.
+            # Fixed values, so no value is drawn from the seed; 555-01xx is
+            # reserved for fiction.
+            per_segment=[
+                Loop1000APerSegment(
+                    contact_function_code="BL",
+                    name="SYNTHETIC EDI SUPPORT",
+                    communication_number_qualifier_1="TE",
+                    communication_number_1="8005550100",
+                )
+            ],
         ),
         "loop_1000b": Loop1000B(
             n1_segment=Loop1000BN1Segment(

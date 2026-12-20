@@ -118,7 +118,6 @@ def _disability(disability: DisabilitySpec, values: ValueFactory) -> Loop2200:
         dsb_segment=[
             DsbSegment(
                 disability_type_code=disability.type,
-                quantity=1,
                 product_service_id_qualifier="DX" if disability.diagnosis else None,
                 diagnosis_code=disability.diagnosis,
             )
@@ -219,7 +218,7 @@ def build_834(
             st_segment=HeaderStSegment(
                 transaction_set_identifier_code="834",
                 transaction_set_control_number=control_number,
-                implementation_convention_reference="005010X220",
+                implementation_convention_reference="005010X220A1",
             ),
             bgn_segment=BgnSegment(
                 transaction_set_purpose_code="00",

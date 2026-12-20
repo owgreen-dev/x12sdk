@@ -308,9 +308,9 @@ def test_specified_disabilities_carry_their_dates_and_parse_back(tmp_path):
         ]
     )
     x12 = generate_834(seed=1, enrollees=spec)
-    assert "DSB*2*1*****DX*E119~" in x12
+    assert "DSB*2******DX*E119~" in x12
     assert "DTP*360*D8*20250101~" in x12 and "DTP*361*D8*20250601~" in x12
-    assert "DSB*3*1~" in x12 and "DTP*360*D8*20250701~" in x12
+    assert "DSB*3~" in x12 and "DTP*360*D8*20250701~" in x12
 
     periods = _read(x12, tmp_path)[0].loop_2000[0].loop_2200
     assert len(periods) == 2, "both periods survive; the 1.1.0 parser kept one"
