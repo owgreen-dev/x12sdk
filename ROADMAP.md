@@ -111,7 +111,8 @@ if someone wants it, which could be you. **Shipped** is done.
     strings;
   - Python 3.10 support ends;
   - `x12sdk` exits with status 2 for a file it cannot read, matching
-    `x12sdk-table`;
+    `x12sdk-table`, and `x12sdk-table` exits with status 2, not 1, for a
+    file it cannot open;
   - every queued reader-visible correction lands, with the migration guide.
 
 ## Contributing to any of it

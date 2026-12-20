@@ -772,6 +772,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not args.lenient:
             print("  (--lenient writes the valid claims anyway)", file=sys.stderr)
         return 2
+    except OSError as error:
+        # a path with an unexpanded ~ or $VAR passes the reader's existence
+        # check, which expands it, and then fails to open. The exit status
+        # stays 1, as the traceback gave it: exit statuses are covered by 3.x.
+        print("x12sdk-table: the file could not be read:", file=sys.stderr)
+        print(f"  {error}", file=sys.stderr)
+        return 1
     if args.out:
         with open(args.out, "w", newline="") as handle:
             handle.write(buffer.getvalue())

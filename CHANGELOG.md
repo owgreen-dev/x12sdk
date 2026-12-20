@@ -16,6 +16,10 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   SE segment count error. No file is newly refused. New:
   `x12sdk.validators.reject_stray_loop_segments`, the check the 271 already
   used for its 2120 loops, now shared.
+- **`x12sdk-table` reports a file it cannot open cleanly**: a path such as
+  `~/remit.835`, which the reader finds after expanding `~` but then fails to
+  open, now prints a message on standard error instead of ending in a
+  traceback; the exit status stays 1.
 - **`x12sdk` reports a file it cannot read cleanly**: it prints a problem list
   on standard error, instead of ending in a traceback; the exit status stays 1
   (#92).
