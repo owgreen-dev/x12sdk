@@ -53,19 +53,19 @@ _REVENUE_CODE = "0510"
 
 
 def _address(values: ValueFactory, *, zip_plus_four: bool = False) -> Dict:
-    postal_code = values.postal_code()
-    if zip_plus_four:
-        # the billing provider's ZIP must be all nine digits; a fixed +4
-        # keeps the seeded values that follow unchanged
-        postal_code += "0001"
-    return {
+    address = {
         "n3_segment": {"address_information_1": values.address()},
         "n4_segment": {
             "city_name": values.city(),
             "state_province_code": values.state(),
-            "postal_code": postal_code,
+            "postal_code": values.postal_code(),
         },
     }
+    if zip_plus_four:
+        # the billing provider's ZIP must be all nine digits. The +4 is fixed
+        # and added after every draw, so the seeded values stay the same.
+        address["n4_segment"]["postal_code"] += "0001"
+    return address
 
 
 def _demographics(values: ValueFactory, *, dependent: bool) -> Dict:

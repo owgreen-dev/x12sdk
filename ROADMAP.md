@@ -65,7 +65,8 @@ if someone wants it, which could be you. **Shipped** is done.
   reading names every claim it leaves out, clean errors from the command
   line tools, and the code-list fixes from outside contributors. Generated
   835, 834 and 837I files follow the implementation guides more closely,
-  checked by a new fifth audit leg that runs every generator through pyx12.
+  checked by a new fifth audit leg that runs the 835, 834, 837P and 837I
+  generators through pyx12.
 - **Committed, January:**
   - four more MCP tools: explain a file's problems in plain language, build
     its 999 or TA1 acknowledgment, summarize the denials in a remittance, and
