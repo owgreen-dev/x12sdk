@@ -7,6 +7,12 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Fixed
+- **`x12sdk` and `x12sdk-table` say what is wrong with a file path**: that
+  there is no such file, that it is a directory, that it cannot be opened or
+  read as text, or that it is not an X12 file, instead of
+  `Invalid x12_input <class 'str'>`. Exit statuses are unchanged.
+- **`x12sdk-table -o` reports an output file it cannot write** on standard
+  error, instead of ending in a traceback; the exit status stays 1.
 - **Generated files follow the implementation guides more closely.** Checked
   against an independent validator (pyx12), the generators now write:
   - in the 835, the check issue date (BPR16) and the payer's technical

@@ -46,6 +46,7 @@ from pydantic import ValidationError
 
 from .io import TransactionFailure, X12ModelReader
 from .parsing import X12ParseException
+from .support import _describe_refused_path
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -766,9 +767,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         count = write_csv(args.file, buffer, strict=not args.lenient, errors=errors)
     except (ValueError, KeyError, X12ParseException) as error:
         print("x12sdk-table: the file could not be read:", file=sys.stderr)
-        for problem in _problems(error):
-            where = f"{problem.location}: " if problem.location else ""
-            print(f"  {where}{problem.message}", file=sys.stderr)
+        refused = _describe_refused_path(args.file, error)
+        if refused:
+            print(f"  {refused}", file=sys.stderr)
+        else:
+            for problem in _problems(error):
+                where = f"{problem.location}: " if problem.location else ""
+                print(f"  {where}{problem.message}", file=sys.stderr)
         if not args.lenient:
             print("  (--lenient writes the valid claims anyway)", file=sys.stderr)
         return 2
@@ -780,8 +785,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"  {error}", file=sys.stderr)
         return 1
     if args.out:
-        with open(args.out, "w", newline="") as handle:
-            handle.write(buffer.getvalue())
+        try:
+            with open(args.out, "w", newline="") as handle:
+                handle.write(buffer.getvalue())
+        except OSError as error:
+            # exit status 1, as the traceback gave it
+            print(
+                "x12sdk-table: the output file could not be written:", file=sys.stderr
+            )
+            print(f"  {error}", file=sys.stderr)
+            return 1
         print(f"{count} rows written to {args.out}", file=sys.stderr)
     else:
         sys.stdout.write(buffer.getvalue())

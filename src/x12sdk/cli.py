@@ -16,6 +16,7 @@ from typing import List
 from .encoding import X12JsonEncoder
 from .io import X12ModelReader, X12SegmentReader
 from .parsing import X12ParseException
+from .support import _describe_refused_path
 from .validation import problems
 
 CLI_DESCRIPTION = """
@@ -129,6 +130,10 @@ def main() -> int:
             x12_data = _parse_models(args.file, args.exclude, args.delimiters)
     except (ValueError, KeyError, OSError, X12ParseException) as error:
         print("x12sdk: the file could not be read:", file=sys.stderr)
+        refused = _describe_refused_path(args.file, error)
+        if refused:
+            print(f"  {refused}", file=sys.stderr)
+            return 1
         for problem in problems(error):
             where = f"{problem.location}: " if problem.location else ""
             print(f"  {where}{problem.message}", file=sys.stderr)

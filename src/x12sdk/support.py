@@ -4,10 +4,14 @@ support.py
 Convenience functions for X12 Processing.
 """
 
+import codecs
 import datetime
+import io
+import locale
 import os
 import re
-from typing import Dict, Union
+import stat
+from typing import Dict, Optional, Union
 
 from pydantic import BaseModel
 
@@ -118,6 +122,52 @@ def is_x12_file(file_path: str) -> bool:
     except (OSError, UnicodeDecodeError):
         return False
     return is_x12_data(isa_segment)
+
+
+def _describe_refused_path(argument: str, error: Exception) -> Optional[str]:
+    """
+    Says what is wrong with a command line file argument that the reader did
+    not accept, or None when there is nothing more exact to say than the
+    reader's own error.
+    """
+
+    # Only for an input the reader refused outright. After any other error the
+    # input has been read, and a stream such as /dev/stdin cannot be read again.
+    if not str(error).startswith("Invalid x12_input"):
+        return None
+    # The argument is echoed only when it can be a path: it may instead be X12
+    # text with something wrong at the start, whose content must not be printed.
+    if not argument or len(argument) > 1024 or any(c in argument for c in "\r\n*"):
+        return None
+    if is_x12_data(argument.lstrip()):
+        return None
+
+    path = os.path.expandvars(os.path.expanduser(argument))
+    # a file whose own name holds ~ or $: the reader looked for another one
+    if path != argument and os.path.exists(argument) and not os.path.exists(path):
+        return None
+    try:
+        mode = os.stat(path).st_mode
+        if stat.S_ISDIR(mode):
+            return f"{argument} is a directory"
+        if not stat.S_ISREG(mode):
+            return None
+        with open(path, "rb") as handle:
+            start = handle.read(io.DEFAULT_BUFFER_SIZE)
+    except FileNotFoundError:
+        return f"no such file: {argument}"
+    except OSError as os_error:
+        return f"cannot open {argument}: {os_error.strerror}"
+
+    if not start.startswith(b"ISA"):
+        return f"not an X12 file: {argument}"
+    try:
+        # not final: the read may end part way through a character
+        decoder = codecs.getincrementaldecoder(locale.getpreferredencoding(False))
+        decoder().decode(start, final=False)
+    except UnicodeDecodeError:
+        return f"cannot be read as text: {argument}"
+    return None
 
 
 def parse_interchange_date(date_string: str) -> datetime.date:
