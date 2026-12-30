@@ -6,6 +6,14 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Fixed
+- **`x12sdk-validate` reports a path it cannot open as an invalid file** and
+  goes on to the next one, instead of ending in a traceback, for example for a
+  quoted `~/claims.837`. `x12sdk.validation.check` returns that result instead
+  of raising `OSError` or `RuntimeError`. The exit status stays 1 (#103).
+- **`x12sdk-generate -o` reports an output file it cannot write** on standard
+  error, instead of ending in a traceback; the exit status stays 1 (#103).
+
 ## 3.4.1 — 2026-12-31
 
 ### Fixed

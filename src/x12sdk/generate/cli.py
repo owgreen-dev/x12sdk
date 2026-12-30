@@ -229,7 +229,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error(str(error))
 
     if args.out:
-        Path(args.out).write_text(interchange)
+        try:
+            Path(args.out).write_text(interchange)
+        except OSError as error:
+            # exit status 1, as the traceback gave it
+            print(
+                "x12sdk-generate: the output file could not be written:",
+                file=sys.stderr,
+            )
+            print(f"  {error}", file=sys.stderr)
+            return 1
     else:
         sys.stdout.write(interchange + "\n")
     return 0

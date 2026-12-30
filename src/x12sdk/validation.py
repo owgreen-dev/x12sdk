@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import pathlib
+import os
 import re
 import sys
 from dataclasses import asdict, dataclass, field
@@ -128,9 +128,9 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
             ],
         )
     if not is_x12_data(text) and not is_x12_file(source):
-        exists = (
-            pathlib.Path(source).expanduser().exists() if len(source) < 4096 else False
-        )
+        # os.path, not pathlib: it answers False for an unknown ~user or a path
+        # that cannot be reached, where pathlib may raise
+        exists = len(source) < 4096 and os.path.exists(os.path.expanduser(source))
         message = (
             "not an X12 file: X12 begins with an ISA segment"
             if exists or "\n" in source or "~" in source
@@ -156,6 +156,12 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
         )
     except READ_ERRORS as error:
         return CheckResult(valid=False, problems=problems(error))
+    except OSError as error:
+        reason = error.strerror or type(error).__name__
+        return CheckResult(
+            valid=False,
+            problems=[Problem("", "file", f"cannot be opened or read: {reason}")],
+        )
     if not models:
         return CheckResult(
             valid=False,
