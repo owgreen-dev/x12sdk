@@ -242,3 +242,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     else:
         sys.stdout.write(interchange + "\n")
     return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())

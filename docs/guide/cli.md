@@ -59,7 +59,10 @@ usage: x12sdk [-h] [-s | -m] [-x] [-p] [-d] file
 ```shell
 x12sdk -s -p inquiry.270   # segments
 x12sdk -m -p inquiry.270   # models
+x12sdk -m - < inquiry.270  # models, from standard input
 ```
+
+A `-` is standard input; a file with that name is `./-`.
 
 A file that cannot be read gives a list of problems on standard error and exits
 with status 1.

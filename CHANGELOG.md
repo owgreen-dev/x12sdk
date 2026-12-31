@@ -6,7 +6,14 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 
 ## Unreleased
 
+### Added
+- **`x12sdk -` reads standard input**, so a file can be piped to the command.
+  The input is only ever read as X12 text, never as a path. A file with the
+  name `-` is now `./-`.
+
 ### Fixed
+- **`python -m x12sdk.cli`, `x12sdk.tables` and `x12sdk.generate.cli` run
+  their commands.** They ended with status 0 and no output.
 - **`x12sdk-validate` reports a path it cannot open as an invalid file** and
   goes on to the next one, instead of ending in a traceback, for example for a
   quoted `~/claims.837`. `x12sdk.validation.check` returns that result instead

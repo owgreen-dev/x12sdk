@@ -829,3 +829,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             )
         return 1
     return 0
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(main())
