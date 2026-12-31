@@ -62,7 +62,7 @@ from decimal import Decimal
 money = ["line_charge", "line_paid", "co_amount", "pr_amount",
          "oa_amount", "pi_amount", "cr_amount"]
 
-print(sum(frame["line_paid"], Decimal(0)))   # exact
+print(sum(frame["line_paid"].dropna(), Decimal(0)))   # exact
 numeric = frame.astype({column: float for column in money})
 print(numeric["line_paid"].sum())            # float, for plotting or numpy
 ```
@@ -71,15 +71,20 @@ print(numeric["line_paid"].sum())            # float, for plotting or numpy
 
 A claim's own amounts (`claim_charge`, `claim_paid`,
 `claim_patient_responsibility`) repeat on each of its lines. Take them once
-per claim:
+per claim, from its first line:
 
 ```python
-claims = frame.drop_duplicates(
-    ["transaction_control_number", "patient_control_number"]
-)[["patient_control_number", "claim_status_code", "claim_charge",
-   "claim_paid", "claim_patient_responsibility"]]
+first_lines = frame["line_number"].isna() | (frame["line_number"] == 1)
+claims = frame[first_lines][
+    ["patient_control_number", "claim_status_code", "claim_charge",
+     "claim_paid", "claim_patient_responsibility"]]
 print(claims.head())
 ```
+
+A claim paid without line detail has one row with no `line_number`, which
+`isna` keeps. Do not remove duplicates by claim number instead: a claim that
+is reversed and paid again appears several times under the same number, and
+each appearance counts towards the total.
 
 `claim_status_code` is CLP02: `1` processed as primary, `2` as secondary,
 `4` denied, `22` a reversal of an earlier payment.
