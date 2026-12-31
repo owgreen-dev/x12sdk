@@ -11,6 +11,12 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   goes on to the next one, instead of ending in a traceback, for example for a
   quoted `~/claims.837`. `x12sdk.validation.check` returns that result instead
   of raising `OSError` or `RuntimeError`. The exit status stays 1 (#103).
+- **`x12sdk-validate` says that a file cannot be opened or read**, with the
+  system's reason, for example for a file with no read permission, instead of
+  "not an X12 file" or "file not found". A missing `~/claims.837` is now "file
+  not found", and an existing file that is not X12, typed as `$HOME/notes.txt`,
+  is now "not an X12 file". The same holds for `x12sdk.validation.check`; the
+  exit status stays 1.
 - **`x12sdk-generate -o` reports an output file it cannot write** on standard
   error, instead of ending in a traceback; the exit status stays 1 (#103).
 

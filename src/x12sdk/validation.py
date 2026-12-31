@@ -18,12 +18,14 @@ balancing. Problems are reported without echoing the file's content back.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
+import stat
 import sys
 from dataclasses import asdict, dataclass, field
-from typing import Any, List, Optional, Sequence
+from typing import Any, List, Optional, Sequence, Tuple
 
 from pydantic import ValidationError
 
@@ -110,6 +112,40 @@ def _describe(model: Any) -> Transaction:
     )
 
 
+# what the system answers when there is nothing at a path, or when the string
+# cannot be a path on this system, as X12 text often cannot
+_NO_SUCH_PATH = {errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG, errno.EINVAL}
+
+
+def _look_up(source: str) -> Tuple[bool, Optional[str]]:
+    """
+    Whether ``source`` names something on this machine, and the reason when
+    the system refuses to reach, open or read it.
+    """
+    # never for a source that cannot be a path: expanding a null byte may raise
+    if len(source) > 4096 or "\0" in source:
+        return False, None
+    # expanded as is_x12_file does, then as typed: a file's own name may hold $
+    for path in (os.path.expandvars(os.path.expanduser(source)), source):
+        try:
+            mode = os.stat(path).st_mode
+        except ValueError:  # characters no path can hold
+            continue
+        except OSError as error:
+            if error.errno in _NO_SUCH_PATH:
+                continue
+            return True, error.strerror or type(error).__name__
+        # only regular files: opening a FIFO or a device could block forever
+        if stat.S_ISREG(mode):
+            try:
+                with open(path, "rb") as handle:
+                    handle.read(1)
+            except OSError as error:
+                return True, error.strerror or type(error).__name__
+        return True, None
+    return False, None
+
+
 def check(source: str, *, allow_paths: bool = True) -> CheckResult:
     """
     Checks X12 text, or the file at a path.
@@ -128,14 +164,15 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
             ],
         )
     if not is_x12_data(text) and not is_x12_file(source):
-        # os.path, not pathlib: it answers False for an unknown ~user or a path
-        # that cannot be reached, where pathlib may raise
-        exists = len(source) < 4096 and os.path.exists(os.path.expanduser(source))
-        message = (
-            "not an X12 file: X12 begins with an ISA segment"
-            if exists or "\n" in source or "~" in source
-            else "file not found"
-        )
+        exists, reason = _look_up(source)
+        # a "~" that does not begin a path is taken for a segment terminator
+        is_text = "\n" in source or ("~" in source and not source.startswith("~/"))
+        if reason:
+            message = f"cannot be opened or read: {reason}"
+        elif exists or is_text:
+            message = "not an X12 file: X12 begins with an ISA segment"
+        else:
+            message = "file not found"
         return CheckResult(valid=False, problems=[Problem("", "file", message)])
     try:
         with X12ModelReader(
