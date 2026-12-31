@@ -9,10 +9,6 @@ characters, so the cases here use list members and non-members alike. A
 repetition longer than two characters is malformed and fails the segment. AAA03
 is two characters and AAA04 one.
 
-Cases whose correct outcome is a design decision are named
-`..._decision_pending` and state the recommended behaviour in the docstring.
-The tests behind that name record what the library does today and what is
-recommended; they are the ones to revisit when the decision is made.
 Every input is built inline from invented values.
 """
 
@@ -20,7 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from x12sdk.io import X12ModelReader
-from x12sdk.v5010.code_tables import ServiceTypeCode
+from x12sdk.v5010.code_tables import ServiceTypeCode, check_service_type_codes
 
 ISA = (
     "ISA*00*          *00*          *ZZ*SENDERID       *ZZ*RECEIVERID     "
@@ -116,7 +112,7 @@ def test_eb03_long_list_followed_by_a_later_element():
     assert plain([eb.insurance_type_code]) == ["MC"]
 
 
-# EB03: the two design decisions
+# EB03: the length limit and empty repetitions
 
 
 @pytest.mark.parametrize("value", ["1", "9", "ZZ", "Q", "9Z", "30", "A8"])
@@ -137,20 +133,6 @@ def test_eb03_longer_than_two_characters_is_rejected(value):
     text, _ = build([f"EB*1**{value}"])
     with pytest.raises(ValidationError):
         parse(text)
-
-
-@pytest.mark.parametrize("value", ["30X", "A8Z", "ZZZ"])
-def test_eb03_known_code_with_a_suffix_is_rejected(value):
-    text, _ = build([f"EB*1**{value}"])
-    with pytest.raises(ValidationError):
-        parse(text)
-
-
-def test_eb03_two_character_control_for_the_suffix_case_is_accepted():
-    """Same body as the suffix test with the suffix removed: accepted."""
-    for value in ["30", "A8", "ZZ"]:
-        text, _ = build([f"EB*1**{value}"])
-        assert len(parse(text)) == 1
 
 
 @pytest.mark.parametrize(
@@ -201,10 +183,9 @@ def test_eb03_two_character_control_for_the_field_naming_test():
 )
 def test_eb03_empty_repetition_keeps_the_file_intact(value):
     """
-    Operator decision: an empty repetition does not fail the transaction.
-    Chosen behaviour: the empty repetition is kept as an empty member so the
-    file serializes back byte for byte (round_trips compares every segment
-    of the transaction); the non-empty repetitions stay in order.
+    An empty repetition does not fail the transaction. It is kept as an empty
+    member so the file serializes back byte for byte (round_trips compares
+    every segment of the transaction); the non-empty repetitions stay in order.
     """
     model = round_trips([f"EB*1**{value}"])
     kept = [v for v in plain(eb03_of(model)) if v]
@@ -218,7 +199,28 @@ def test_eb03_entirely_empty_is_still_rejected():
         parse(text)
 
 
-# AAA03 and AAA04 after the same change
+# check_service_type_codes, called directly
+
+
+def test_service_type_check_passes_none_through():
+    """An absent element has nothing to check."""
+    assert check_service_type_codes(None) is None
+
+
+def test_service_type_check_counts_characters_not_bytes():
+    """Two characters are within the limit even when they encode to four bytes."""
+    assert len("éé".encode("utf-8")) == 4
+    assert check_service_type_codes(["éé"]) == ["éé"]
+
+
+@pytest.mark.parametrize("value", ["ééé", "   ", "30 "])
+def test_service_type_check_rejects_three_characters_of_any_kind(value):
+    """Multibyte characters and spaces count towards the length like any other."""
+    with pytest.raises(ValueError, match="one or two characters"):
+        check_service_type_codes([value])
+
+
+# AAA03 and AAA04: any value of the right length
 
 
 @pytest.mark.parametrize("reason", ["42", "72", "ZZ", "9Q"])
@@ -245,13 +247,10 @@ def test_aaa04_two_characters_is_a_validation_error():
 
 
 @pytest.mark.parametrize("aaa", ["AAA*N***Y", "AAA*N**42", "AAA*N**42*"])
-def test_aaa03_and_aaa04_empty_or_absent_decision_pending(aaa):
+def test_aaa03_and_aaa04_empty_or_absent_is_rejected(aaa):
     """
-    DECISION PENDING. AAA03 and AAA04 are declared required in the shared
-    AAA segment, so an empty or absent one is rejected with a ValidationError
-    today. Whether the structure makes either conditional is not established
-    by anything checked here. Recommended: keep rejecting until the structure
-    listing for loop 2100C shows the element as conditional.
+    AAA03 and AAA04 are declared required in the 271 AAA segments, so an
+    empty or absent one is rejected with a ValidationError.
     """
     text, _ = build([aaa])
     with pytest.raises(ValidationError):

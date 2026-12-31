@@ -3,7 +3,8 @@ test_x12_276_service_lines.py
 
 A 276 claim status tracking loop may carry any number of service lines (SVC
 with its DTP). Every input is built inline from invented values; the SE count
-is computed from the segments built.
+is computed from the segments built. The service lines here leave SVC03 empty;
+arrangements of several claims are in test_hard_276_extra.py.
 """
 
 from decimal import Decimal
@@ -74,11 +75,11 @@ def lines_of(claim_loop, suffix: str):
     return getattr(claim_loop, f"loop_2210{suffix}") or []
 
 
-def assert_lines(claim_loop, suffix: str, n: int, number: int = 1):
+def assert_lines(claim_loop, suffix: str, n: int):
     """Checks count, order, own charge and own DTP of each service line."""
     found = lines_of(claim_loop, suffix)
     assert [s.svc_segment.line_item_charge_amount for s in found] == [
-        Decimal(f"{number}{i}.00") for i in range(1, n + 1)
+        Decimal(f"1{i}.00") for i in range(1, n + 1)
     ]
     assert [str(s.dtp_segment.date_time_period) for s in found] == [
         f"2026-01-0{i}" for i in range(1, n + 1)
@@ -100,38 +101,10 @@ def test_one_claim_with_service_lines(lines):
     assert_round_trip(x12, output)
 
 
-@pytest.mark.parametrize("lines", [1, 2])
-def test_two_claims_on_one_patient(lines):
-    x12 = build(subscriber(claim(1, lines), claim(2, lines)))
-    model, output = parse(x12)
-    claims = patient(model).loop_2200d
-    assert len(claims) == 2
-    for number, c in enumerate(claims, start=1):
-        assert_lines(c, "d", lines, number)
-    assert_round_trip(x12, output)
-
-
 @pytest.mark.parametrize("lines", [1, 2, 3])
 def test_dependent_claim_with_service_lines(lines):
     x12 = build(subscriber(child=1) + DEPENDENT + claim(1, lines))
     model, output = parse(x12)
     dependent = patient(model).loop_2000e[0]
     assert_lines(dependent.loop_2200e[0], "e", lines)
-    assert_round_trip(x12, output)
-
-
-def test_claim_without_service_line():
-    x12 = build(subscriber(claim(1, 0)))
-    model, output = parse(x12)
-    assert lines_of(patient(model).loop_2200d[0], "d") == []
-    assert_round_trip(x12, output)
-
-
-def test_claims_where_only_some_have_service_lines():
-    x12 = build(subscriber(claim(1, 2), claim(2, 0), claim(3, 3), claim(4, 0)))
-    model, output = parse(x12)
-    claims = patient(model).loop_2200d
-    assert [len(lines_of(c, "d")) for c in claims] == [2, 0, 3, 0]
-    assert_lines(claims[0], "d", 2)
-    assert_lines(claims[2], "d", 3, 3)
     assert_round_trip(x12, output)

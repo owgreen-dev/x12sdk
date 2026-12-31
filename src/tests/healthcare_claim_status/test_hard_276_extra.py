@@ -274,5 +274,5 @@ def test_child_flagged_subscriber_single_line_claim_no_dependent(kind):
 
 @kinds
 def test_child_flagged_subscriber_without_claims_no_dependent(kind):
-    """HL04 = 1 with only a name and no dependent following: nothing to attach."""
+    """HL04 = 1 with only a name: the next subscriber's claim must stay with it."""
     check(kind, [[Sub([], child=1), Sub([1])]])

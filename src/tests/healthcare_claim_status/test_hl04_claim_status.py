@@ -2,10 +2,8 @@
 HL04 handling in the 276 and 277 (005010X212) parsers.
 
 A subscriber loop (HL03 = 22) with HL04 = 1 that carries its own detail segments
-must not make the parser fail with a raw builtin exception, and must not have its
-detail attached to another subscriber. Either the file parses with each detail
-under the subscriber it was written under and round-trips, or it is refused with
-a validation error or the library's parse exception. Every sample is built inline.
+keeps that detail: the file parses with each detail under the subscriber it was
+written under, and round-trips. Every sample is built inline.
 """
 
 import pytest
@@ -82,10 +80,10 @@ def test_detail_of_a_dependent_stays_with_the_dependent(family: Family):
 @pytest.mark.parametrize("family", FAMILIES.values(), ids=FAMILIES.keys())
 def test_first_subscriber_with_child_code_one_and_own_detail(family: Family):
     """
-    No earlier subscriber set the patient record, so the detail handler finds
-    nothing to attach to: it must not escape as a raw builtin exception.
+    HL04 = 1 on the only subscriber, with no dependent following: the detail
+    belongs to that subscriber.
     """
-    family.check(family.child_one_first(), [{"1"}])
+    family.check_parses(family.child_one_first(), [{"1"}])
 
 
 @pytest.mark.parametrize("family", FAMILIES.values(), ids=FAMILIES.keys())
@@ -94,10 +92,9 @@ def test_child_code_one_detail_is_not_given_to_the_previous_subscriber(
 ):
     """
     Subscriber A (HL04 = 0) has detail 1, then subscriber B (HL04 = 1) has
-    detail 2. The patient record still points at A, so B's detail must not be
-    attached to A (or fail with a raw exception).
+    detail 2: B's detail must stay with B and not be attached to A.
     """
-    family.check(family.child_one_after_leaf(), [{"1"}, {"2"}])
+    family.check_parses(family.child_one_after_leaf(), [{"1"}, {"2"}])
 
 
 @pytest.mark.parametrize("family", FAMILIES.values(), ids=FAMILIES.keys())
@@ -105,4 +102,6 @@ def test_child_code_one_with_dependent_keeps_each_detail_under_its_owner(
     family: Family,
 ):
     """As above, with a dependent of B carrying detail 3 so the file is complete."""
-    family.check(family.child_one_after_leaf_with_dependent(), [{"1"}, {"2", "3"}])
+    family.check_parses(
+        family.child_one_after_leaf_with_dependent(), [{"1"}, {"2", "3"}]
+    )
