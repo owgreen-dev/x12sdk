@@ -10,7 +10,7 @@ import functools
 import re
 from decimal import Decimal
 from enum import Enum
-from typing import Any, ClassVar, FrozenSet, List, Optional, get_args, get_origin
+from typing import Any, ClassVar, FrozenSet, List, Optional, Tuple, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -50,10 +50,16 @@ def _check_x12_decimal(name: str, value: Any) -> None:
     """
     if isinstance(value, str):
         text = value.strip()
-        if text and not _X12_DECIMAL.fullmatch(text):
-            raise ValueError(f"{name} must be a plain decimal number")
-        if sum(ch in "0123456789" for ch in text) > _X12_DECIMAL_MAX_DIGITS:
-            raise ValueError(f"{name} has more than {_X12_DECIMAL_MAX_DIGITS} digits")
+        if text:
+            if not _X12_DECIMAL.fullmatch(text):
+                raise ValueError(f"{name} must be a plain decimal number")
+            # Once matched, text holds only '-', '.' and ASCII digits with at
+            # most one leading '-' and one '.', so digit count is arithmetic.
+            digits = len(text) - (text[0] == "-") - ("." in text)
+            if digits > _X12_DECIMAL_MAX_DIGITS:
+                raise ValueError(
+                    f"{name} has more than {_X12_DECIMAL_MAX_DIGITS} digits"
+                )
     elif isinstance(value, Decimal) and value.is_finite() and value:
         if value.adjusted() >= _X12_DECIMAL_MAX_DIGITS or (
             value.as_tuple().exponent < -_X12_DECIMAL_MAX_DIGITS
@@ -85,6 +91,16 @@ def _is_list_field(annotation: Any) -> bool:
         return True
     return any(
         get_origin(arg) is list for arg in get_args(annotation) if arg is not type(None)
+    )
+
+
+@functools.lru_cache(maxsize=512)
+def _list_field_names(model: type) -> Tuple[str, ...]:
+    """The names of a group model's fields that declare a list."""
+    return tuple(
+        name
+        for name, field in model.model_fields.items()
+        if _is_list_field(field.annotation)
     )
 
 
@@ -295,13 +311,16 @@ class X12Segment(abc.ABC, BaseModel):
     @classmethod
     def _plain_x12_decimals(cls, values: Any) -> Any:
         if isinstance(values, dict):
+            check = _check_x12_decimal
             for name in _decimal_fields(cls):
                 value = values.get(name)
+                if value is None:
+                    continue
                 if isinstance(value, list):
                     for item in value:
-                        _check_x12_decimal(name, item)
+                        check(name, item)
                 else:
-                    _check_x12_decimal(name, value)
+                    check(name, value)
         return values
 
     def _process_multivalue_field(
@@ -449,9 +468,7 @@ class X12SegmentGroup(abc.ABC, BaseModel):
         """
         if not isinstance(values, dict):
             return values
-        for name, field in cls.model_fields.items():
-            if not _is_list_field(field.annotation):
-                continue
+        for name in _list_field_names(cls):
             value = values.get(name)
             if isinstance(value, dict):
                 values[name] = [value]

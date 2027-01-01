@@ -233,20 +233,26 @@ def parse_x12_date(date_string: str) -> Union[datetime.date, datetime.datetime, 
         return None
     if isinstance(date_string, datetime.date):
         return date_string
-    if isinstance(date_string, str) and re.fullmatch(r"[0-9]{8}", date_string):
-        fmt = "%Y%m%d"
-    elif isinstance(date_string, str) and re.fullmatch(r"[0-9]{12}", date_string):
-        fmt = "%Y%m%d%H%M"
-    else:
-        raise ValueError(
-            "invalid date: expected CCYYMMDD or CCYYMMDDHHMM in ASCII digits"
-        )
-    try:
-        parsed = datetime.datetime.strptime(date_string, fmt)
-    except ValueError:
-        # strptime's own message quotes the value
-        raise ValueError("invalid date: not a calendar date or time") from None
-    return parsed.date() if fmt == "%Y%m%d" else parsed
+    if isinstance(date_string, str):
+        n = len(date_string)
+        if (n == 8 or n == 12) and date_string.isascii() and date_string.isdigit():
+            try:
+                year = int(date_string[:4])
+                month = int(date_string[4:6])
+                day = int(date_string[6:8])
+                if n == 8:
+                    return datetime.date(year, month, day)
+                return datetime.datetime(
+                    year,
+                    month,
+                    day,
+                    int(date_string[8:10]),
+                    int(date_string[10:12]),
+                )
+            except ValueError:
+                # strptime's message quotes the value; keep this PHI-free message.
+                raise ValueError("invalid date: not a calendar date or time") from None
+    raise ValueError("invalid date: expected CCYYMMDD or CCYYMMDDHHMM in ASCII digits")
 
 
 def count_segments(values: Dict) -> int:
@@ -271,17 +277,48 @@ def count_segments(values: Dict) -> int:
         elif k.endswith("_segment") and isinstance(v, list):
             segment_count += len(v)
         elif isinstance(v, BaseModel):
-            segment_count += count_segments(v.model_dump())
+            segment_count += _count_model_fields(v.__dict__)
         elif isinstance(v, list):
             for item in v:
-                segment_count += (
-                    count_segments(item.model_dump())
-                    if hasattr(item, "model_dump")
-                    else count_segments(item)
-                )
+                if isinstance(item, BaseModel):
+                    segment_count += _count_model_fields(item.__dict__)
+                elif hasattr(item, "model_dump"):
+                    segment_count += count_segments(item.model_dump())
+                else:
+                    segment_count += count_segments(item)
         elif isinstance(v, dict):
             segment_count += count_segments(v)
 
+    return segment_count
+
+
+def _count_model_fields(fields: Dict) -> int:
+    """Count over a BaseModel's field values as model_dump() would lay them out.
+
+    Avoids serializing every nested model with model_dump(): inside a model's
+    dumped dict, nested BaseModel values are dicts (so counted once under a
+    ``*_segment`` key) and nested lists hold dicts. Plain dict values are handed
+    to count_segments unchanged to keep dict-input behavior identical.
+    """
+    segment_count: int = 0
+    for k, v in fields.items():
+        if k.endswith("_segment"):
+            if isinstance(v, (dict, BaseModel)):
+                segment_count += 1
+            elif isinstance(v, list):
+                segment_count += len(v)
+        elif isinstance(v, BaseModel):
+            segment_count += _count_model_fields(v.__dict__)
+        elif isinstance(v, dict):
+            segment_count += count_segments(v)
+        elif isinstance(v, list):
+            for item in v:
+                if isinstance(item, BaseModel):
+                    segment_count += _count_model_fields(item.__dict__)
+                elif hasattr(item, "model_dump"):
+                    segment_count += count_segments(item.model_dump())
+                else:
+                    segment_count += count_segments(item)
     return segment_count
 
 

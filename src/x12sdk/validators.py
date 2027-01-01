@@ -12,13 +12,29 @@ either (cls, v) or (cls, v, info), where ``info.data`` holds the fields
 validated before this one.
 """
 
+import functools
 from collections import defaultdict
 from datetime import datetime
-from typing import Dict, Union
+from typing import Dict, Tuple, Union
 
-from pydantic import ValidationInfo, model_validator
+from pydantic import BaseModel, ValidationInfo, model_validator
 
 from .support import count_segments, parse_x12_date, shown_number
+
+
+@functools.lru_cache(maxsize=1)
+def _date_period_qualifiers() -> Tuple[str, str]:
+    """DTP format qualifiers imported lazily once (v5010.segments imports us)."""
+    from x12sdk.v5010.segments import DtpSegment
+
+    q = DtpSegment.DateTimePeriodFormatQualifier
+    return (q.DATE_RANGE, q.SPECIFIC_DATE)
+
+
+@functools.lru_cache(maxsize=512)
+def _loop_field_names(model: type) -> Tuple[str, ...]:
+    """Names of a group model's ``loop_*`` child fields."""
+    return tuple(name for name in model.model_fields if name.startswith("loop_"))
 
 
 def _validate_duplicate_codes(values: Dict, segment_name: str, code_field: str):
@@ -36,16 +52,24 @@ def _validate_duplicate_codes(values: Dict, segment_name: str, code_field: str):
     AMT*D*411~
     AMT*D*411~
     """
-    codes = defaultdict(int)
     # `or []` rather than a get() default: on a model built in Python the key
     # is always present and set to None. Only the parser pre-seeds a list, so
     # a get() default never fires and every constructed loop raised TypeError.
-    for segment in values.get(segment_name) or []:
-        # account for differing internal representation: model vs dict
-        if not isinstance(segment, dict):
-            segment = segment.model_dump()
+    segments = values.get(segment_name) or []
+    # Fewer than two segments cannot hold duplicate codes; nothing to check.
+    if len(segments) < 2:
+        return values
 
-        code = segment.get(code_field)
+    codes = defaultdict(int)
+    for segment in segments:
+        # account for differing internal representation: model vs dict,
+        # without running model_dump() on every segment to read one field
+        if isinstance(segment, dict):
+            code = segment.get(code_field)
+        elif isinstance(segment, BaseModel):
+            code = segment.__dict__.get(code_field)
+        else:
+            code = segment.model_dump().get(code_field)
         codes[code] += 1
 
     duplicate_codes = {k for k, v in codes.items() if v > 1}
@@ -107,8 +131,6 @@ def validate_date_field(
     :return: The validated date field value
     :raises: ValueError if the date field value is an invalid format.
     """
-    from x12sdk.v5010.segments import DtpSegment
-
     # A segment with no format qualifier (BPR16, PLB02, DTM02, PLA) holds a
     # plain date. Before 3.3.0 such a date was never checked at all.
     if "date_time_period_format_qualifier" not in cls.model_fields:
@@ -121,7 +143,8 @@ def validate_date_field(
     if not qualifier:
         return v
 
-    if qualifier == DtpSegment.DateTimePeriodFormatQualifier.DATE_RANGE:
+    date_range_q, specific_date_q = _date_period_qualifiers()
+    if qualifier == date_range_q:
         # Exactly two dates, the first on or before the second. The messages
         # never quote the value, which may be PHI.
         parts = v.split("-") if isinstance(v, str) else []
@@ -133,7 +156,7 @@ def validate_date_field(
         if start > end:
             raise ValueError("invalid date range: the start is after the end")
         return v
-    if qualifier == DtpSegment.DateTimePeriodFormatQualifier.SPECIFIC_DATE:
+    if qualifier == specific_date_q:
         if isinstance(v, str) and len(v) != 8:
             raise ValueError("invalid date: expected CCYYMMDD")
         return parse_x12_date(v)
@@ -201,9 +224,7 @@ def validate_hl_linkage(self):
                     f"but is {where}"
                 )
             current = hl_id
-        for name in type(group).model_fields:
-            if not name.startswith("loop_"):
-                continue
+        for name in _loop_field_names(type(group)):
             value = getattr(group, name, None)
             children = value if isinstance(value, list) else [value]
             for child in children:

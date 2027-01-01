@@ -11,6 +11,17 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   The input is only ever read as X12 text, never as a path. A file with the
   name `-` is now `./-`.
 
+### Changed
+- **Large files parse faster.** Segment field names, multivalue separators
+  and parse specs are cached instead of rebuilt for every segment, and
+  segments that cross a read buffer boundary are completed in chunks
+  instead of one character at a time. Loop list-field, segment-count and
+  duplicate-code checks no longer serialize models with `model_dump()`
+  just to inspect fields, dates are parsed without `strptime` or regex,
+  and delimiter metadata is no longer dumped once per segment when
+  `output_delimiters` is on. Parsed models, segment counts and error
+  messages are unchanged.
+
 ### Fixed
 - **`python -m x12sdk.cli`, `x12sdk.tables` and `x12sdk.generate.cli` run
   their commands.** They ended with status 0 and no output.

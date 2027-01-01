@@ -137,10 +137,11 @@ def match(segment_name: str, conditions: Dict = None) -> Callable:
     """
 
     conditions = conditions or {}
+    segment_group = segment_name.upper()
 
     def decorator(f):
         # add a segment grouping attribute for the function
-        f.segment_group = segment_name.upper()
+        f.segment_group = segment_group
 
         @wraps(f)
         def wrapped(segment_data: Dict, data_context: X12ParserContext):
@@ -150,7 +151,7 @@ def match(segment_name: str, conditions: Dict = None) -> Callable:
             :param segment_data: List of segment fields.
             :param data_context: The X12ParserContext object
             """
-            is_matched = segment_name.upper() == segment_data["segment_name"].upper()
+            is_matched = segment_group == segment_data["segment_name"].upper()
 
             if not is_matched:
                 return
@@ -285,10 +286,16 @@ class X12Parser(ABC):
 
         :param segment_name: The segment name
         """
+        # Only successful model lookups are cached, so unknown names never
+        # fill the cache and the cache stays bounded by the segment table.
+        field_names = self._field_names_cache.get(segment_name)
+        if field_names is not None:
+            return field_names
 
         segment_model: X12Segment = self._lookup_segment_model(segment_name)
         # exclude "meta" fields such as delimiters that are not in the segment data
         field_names = [f for f in segment_model.model_fields if f != "delimiters"]
+        self._field_names_cache[segment_name] = field_names
         return field_names
 
     def _get_multivalue_fields(self, segment_name) -> Dict[str, str]:
@@ -298,8 +305,17 @@ class X12Parser(ABC):
         This dictionary is used to split fields appropriately before they are added to the transaction model.
 
         :param segment_name: The segment name
-        :returns: a dictionary containing the multivalue fields and field separator
+        :returns: a dictionary containing the multivalue fields and field separator.
+            The returned dict is cached on this parser and must be treated as read-only.
         """
+        separators = (
+            self._delimiters.component_separator,
+            self._delimiters.repetition_separator,
+        )
+        cache_key = (segment_name, separators)
+        cached = self._multivalue_cache.get(cache_key)
+        if cached is not None:
+            return cached
 
         multivalue_fields: Dict = {}
 
@@ -314,12 +330,11 @@ class X12Parser(ABC):
                     "is_component", False
                 )
                 if is_component_field:
-                    multivalue_fields[field_name] = self._delimiters.component_separator
+                    multivalue_fields[field_name] = separators[0]
                 else:
-                    multivalue_fields[field_name] = (
-                        self._delimiters.repetition_separator
-                    )
+                    multivalue_fields[field_name] = separators[1]
 
+        self._multivalue_cache[cache_key] = multivalue_fields
         return multivalue_fields
 
     def _parse_segment(self, segment_name: str, segment_fields: List[str]) -> Dict:
@@ -331,28 +346,47 @@ class X12Parser(ABC):
         :param segment_fields: List of segment field values
         :return: The parsed data as a dictionary.
         """
-
-        segment_data: Dict = {}
-        field_names: List = self._get_segment_field_names(segment_name)
-        multivalue_fields: Dict = self._get_multivalue_fields(segment_name)
+        specs = self._get_segment_parse_specs(segment_name)
 
         # segment_fields and field_name lengths may not match
         # drive the mapping with segment_fields as it includes all fields within the transactional context
-        # field_names includes ALL available fields within the specification
-        for index, value in enumerate(segment_fields):
-            try:
-                field_name: str = field_names[index]
-            except IndexError:
-                msg = f"Error parsing {segment_name} segment field {index}"
-                raise X12ParseException(msg)
+        # specs includes ALL available fields within the specification
+        if len(segment_fields) > len(specs):
+            msg = f"Error parsing {segment_name} segment field {len(specs)}"
+            raise X12ParseException(msg)
 
-            multivalue_separator: str = multivalue_fields.get(field_name)
+        segment_data: Dict = {}
+        for (field_name, multivalue_separator), value in zip(specs, segment_fields):
             if multivalue_separator:
                 value = value.split(multivalue_separator)
-
             segment_data[field_name] = value if value else None
 
         return segment_data
+
+    def _get_segment_parse_specs(
+        self, segment_name: str
+    ) -> Tuple[Tuple[str, Optional[str]], ...]:
+        """(field_name, separator or None) pairs cached per segment and delimiters.
+
+        Keys are only cached after a segment model is found, so size is bounded
+        by the segment model table. The returned tuple is immutable.
+        """
+        cache_key = (
+            segment_name,
+            self._delimiters.component_separator,
+            self._delimiters.repetition_separator,
+        )
+        specs = self._parse_specs_cache.get(cache_key)
+        if specs is not None:
+            return specs
+
+        multivalue_fields = self._get_multivalue_fields(segment_name)
+        specs = tuple(
+            (field_name, multivalue_fields.get(field_name))
+            for field_name in self._get_segment_field_names(segment_name)
+        )
+        self._parse_specs_cache[cache_key] = specs
+        return specs
 
     def _is_final_segment(self, segment_name) -> bool:
         """Returns True if the segment name is the final segment in a transaction set."""
@@ -397,12 +431,22 @@ class X12Parser(ABC):
             self._received = 0
         self._received += 1
 
+        segment_name_lower = segment_name.lower()
+
         # convert segment data to a dictionary "record"
         segment_data: Dict = self._parse_segment(segment_name, segment_fields)
         if output_delimiters:
-            segment_data["delimiters"] = self._delimiters.model_dump()
+            # All delimiter dump values are immutable strings; hand each segment
+            # its own shallow copy so callers cannot mutate shared cache state.
+            if (
+                self._delimiters_dump is None
+                or self._delimiters is not self._delimiters_dump_src
+            ):
+                self._delimiters_dump_src = self._delimiters
+                self._delimiters_dump = self._delimiters.model_dump()
+            segment_data["delimiters"] = self._delimiters_dump.copy()
 
-        if segment_name.lower() == "hl":
+        if segment_name_lower == "hl":
             self._context.hl_segment = segment_data
 
         for loop_parser in self._loop_parsers[segment_name]:
@@ -445,7 +489,7 @@ class X12Parser(ABC):
                 cause.__traceback__ = e.__traceback__
                 raise X12ParseException(msg) from cause
 
-        segment_key = f"{segment_name.lower()}_segment"
+        segment_key = f"{segment_name_lower}_segment"
 
         # write segment data
         # check for existing list entries for repeating segments
@@ -501,6 +545,15 @@ class X12Parser(ABC):
         self._delimiters: X12Delimiters = x12_delimiters or X12Delimiters()
         self._context: X12ParserContext = X12ParserContext()
         self._received: int = 0
+        # Per-instance metadata caches; keys are only added after a segment
+        # model is found, so they all stay bounded by the segment model table.
+        self._field_names_cache: Dict[str, List[str]] = {}
+        self._multivalue_cache: Dict[Tuple[str, Tuple[str, str]], Dict[str, str]] = {}
+        self._parse_specs_cache: Dict[
+            Tuple[str, Tuple[str, str]], Tuple[Tuple[str, Optional[str]], ...]
+        ] = {}
+        self._delimiters_dump: Optional[Dict[str, str]] = None
+        self._delimiters_dump_src: Optional[X12Delimiters] = None
 
     def _name_stray_segments(self, error: Exception) -> Optional[Exception]:
         """

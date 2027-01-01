@@ -199,6 +199,15 @@ class X12SegmentReader:
 
         :return: Iterator containing segment name and segment fields.
         """
+        terminator = self.delimiters.segment_terminator
+        element_separator = self.delimiters.element_separator
+        # Line breaks between segments are layout, not data: CRLF and LF
+        # around a segment are removed, except a character that is itself
+        # the segment terminator (some senders end segments with a
+        # newline). A line break inside a segment would change a value if
+        # removed, so it is refused instead.
+        layout = "".join(c for c in ("\r", "\n") if c != terminator)
+
         self._x12_stream.seek(0)
         while True:
             buffer: str = self._x12_stream.read(self._buffer_size)
@@ -206,19 +215,33 @@ class X12SegmentReader:
             if not buffer:
                 break
 
-            while buffer[-1] != self.delimiters.segment_terminator:
-                next_character: str = self._x12_stream.read(1)
-                if not next_character:
-                    break
-                buffer += next_character
+            if buffer[-1] != terminator:
+                # A segment crosses the buffer boundary: read further chunks
+                # into a list and join once, stopping right after the first
+                # terminator (rewinding anything read past it) so stream
+                # position matches reading up to the terminator.
+                parts = [buffer]
+                while True:
+                    pos = self._x12_stream.tell()
+                    # Read only what the rest of this segment needs. A whole
+                    # extra buffer here would decode bytes past the segment,
+                    # so a file that cannot be decoded further on would fail
+                    # before the segments already in hand were yielded.
+                    chunk = self._x12_stream.read(min(self._buffer_size, 256))
+                    if not chunk:
+                        buffer = "".join(parts)
+                        break
+                    idx = chunk.find(terminator)
+                    if idx != -1:
+                        end = idx + 1
+                        parts.append(chunk[:end])
+                        buffer = "".join(parts)
+                        if end < len(chunk):
+                            self._x12_stream.seek(pos)
+                            self._x12_stream.read(end)
+                        break
+                    parts.append(chunk)
 
-            # Line breaks between segments are layout, not data: CRLF and LF
-            # around a segment are removed, except a character that is itself
-            # the segment terminator (some senders end segments with a
-            # newline). A line break inside a segment would change a value if
-            # removed, so it is refused instead.
-            terminator = self.delimiters.segment_terminator
-            layout = "".join(c for c in ("\r", "\n") if c != terminator)
             for segment in buffer.split(terminator):
                 segment = segment.strip(layout)
                 if not segment:
@@ -234,7 +257,7 @@ class X12SegmentReader:
                         "segment: X12 data can't hold one, and it could hide text "
                         "from a reader (or an AI assistant)"
                     )
-                segment_fields = segment.split(self.delimiters.element_separator)
+                segment_fields = segment.split(element_separator)
                 yield (segment_fields[0].upper(), segment_fields)
 
 
