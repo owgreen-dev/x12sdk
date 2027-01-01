@@ -11,8 +11,10 @@ Pinned here:
   for an X12 file that is refused; under --lenient they carry no hint;
 - an output file that cannot be written is reported with exit status 1, never a
   traceback, and no "rows written" line;
-- X12 text as the argument, good files, writable outputs and a "~" path work, or
-  fail, as before;
+- X12 text as the argument, good files and writable outputs work as before;
+- a "~" path is read as the file it names, and when that file is recognised as
+  X12 but then cannot be opened, the system's error is reported with exit
+  status 1 and no "--lenient" hint;
 - an X12 document read through /dev/stdin, a FIFO and /dev/null are reported as
   before;
 - an argument that is evidently X12 content rather than a path is never echoed;
@@ -23,6 +25,7 @@ Every input is invented, or a copy of a sample under resources/, in a temporary
 directory.
 """
 
+import errno
 import json
 import os
 import re
@@ -311,14 +314,27 @@ def test_a_writable_output_still_works(work, capsys, flags):
 
 
 @pytest.mark.parametrize("command,flags", COMMANDS, ids=COMMAND_IDS)
-def test_an_existing_tilde_path_behaves_as_before(work, capsys, command, flags):
-    # the reader expands "~" to accept the file, then opens it unexpanded
+def test_an_existing_tilde_path_is_read(work, capsys, command, flags):
+    plain = run(capsys, command, *flags, "good.835")
+    assert plain[0] == 0
+    assert run(capsys, command, *flags, "~/good.835") == plain
+
+
+@pytest.mark.parametrize("command,flags", COMMANDS, ids=COMMAND_IDS)
+def test_a_tilde_path_that_cannot_be_opened(work, capsys, monkeypatch, command, flags):
+    raised = []
+
+    def refuse(file, *args, **kwargs):
+        raised.append(OSError(errno.EACCES, os.strerror(errno.EACCES), file))
+        raise raised[-1]
+
+    # only the reader's open: the file has already been recognised as X12
+    monkeypatch.setattr("x12sdk.io.open", refuse, raising=False)
     code, out, err = run(capsys, command, *flags, "~/good.835")
     assert code == 1
     assert out == ""
-    assert problem_lines(err, HEADERS[command]) == [
-        "  [Errno 2] No such file or directory: '~/good.835'"
-    ]
+    assert len(raised) == 1
+    assert problem_lines(err, HEADERS[command]) == [f"  {raised[0]}"]
 
 
 # --- a document read through /dev/stdin ------------------------------------

@@ -11,6 +11,7 @@ import locale
 import os
 import re
 import stat
+import sys
 from typing import Dict, Optional, Union
 
 from pydantic import BaseModel
@@ -93,10 +94,25 @@ def is_x12_data(input_data: str) -> bool:
     return isinstance(input_data, str) and input_data.startswith("ISA")
 
 
+def _path_as_read(file_path: str) -> str:
+    """
+    The path a file argument stands for: as typed when something is there,
+    since a file's own name may hold "~" or "$", otherwise with the user and
+    environment variables expanded.
+    """
+    if os.path.lexists(file_path):
+        return file_path
+    try:
+        return os.path.expandvars(os.path.expanduser(file_path))
+    except ValueError:  # a user name that no system could look up
+        return file_path
+
+
 def is_x12_file(file_path: str) -> bool:
     """
     Returns true if the file path exists and is a x12 file.
-    Environment and user variables are expanded within the file path.
+    Environment and user variables are expanded within the file path, unless
+    the path exists as typed.
 
     :param file_path: The file path to test.
     :return: True if the file path is a x12 file, otherwise false
@@ -110,7 +126,7 @@ def is_x12_file(file_path: str) -> bool:
     if not isinstance(file_path, str) or len(file_path) > 4096 or "\0" in file_path:
         return False
 
-    expanded_path = os.path.expandvars(os.path.expanduser(file_path))
+    expanded_path = _path_as_read(file_path)
     # Only regular files: opening a FIFO, socket or device could block forever.
     if not os.path.isfile(expanded_path):
         return False
@@ -122,6 +138,34 @@ def is_x12_file(file_path: str) -> bool:
     except (OSError, UnicodeDecodeError):
         return False
     return is_x12_data(isa_segment)
+
+
+def _cannot_hold(encoding: str) -> str:
+    """Says that the output cannot hold the text, without showing the text."""
+    return f"the text holds a character that {encoding} cannot represent"
+
+
+def _cannot_encode(text: str, encoding: str) -> Optional[str]:
+    """
+    Why ``text`` cannot be written to a file in ``encoding``, or None. Asked
+    before the file is opened, which would empty it.
+    """
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        return _cannot_hold(encoding)
+    return None
+
+
+def _write_to_stdout(text: str) -> Optional[str]:
+    """Writes ``text`` to standard output, or says why that is not possible."""
+    try:
+        sys.stdout.write(text)
+    except UnicodeEncodeError as error:  # a text stream has written nothing
+        # the error has only a general name for some encodings
+        declared = getattr(sys.stdout, "encoding", None)
+        return _cannot_hold(declared if isinstance(declared, str) else error.encoding)
+    return None
 
 
 def _describe_refused_path(argument: str, error: Exception) -> Optional[str]:
@@ -142,10 +186,7 @@ def _describe_refused_path(argument: str, error: Exception) -> Optional[str]:
     if is_x12_data(argument.lstrip()):
         return None
 
-    path = os.path.expandvars(os.path.expanduser(argument))
-    # a file whose own name holds ~ or $: the reader looked for another one
-    if path != argument and os.path.exists(argument) and not os.path.exists(path):
-        return None
+    path = _path_as_read(argument)
     try:
         mode = os.stat(path).st_mode
         if stat.S_ISDIR(mode):
@@ -156,6 +197,8 @@ def _describe_refused_path(argument: str, error: Exception) -> Optional[str]:
             start = handle.read(io.DEFAULT_BUFFER_SIZE)
     except FileNotFoundError:
         return f"no such file: {argument}"
+    except ValueError:  # characters no path can hold
+        return None
     except OSError as os_error:
         return f"cannot open {argument}: {os_error.strerror}"
 

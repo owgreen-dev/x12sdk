@@ -31,10 +31,21 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
   payer, payee or footer is invalid, not only the problem there, and lists a
   claim's own problems beside those of its `LX`, so `errors` can hold more
   entries.
+- **A file path with an unexpanded `~` or `$HOME` is read**, by the readers,
+  `x12sdk.validation.check`, `x12sdk.tables` and the commands, instead of being
+  recognised and then not found. A file whose own name holds one, such as
+  `a$U.835`, is read as typed, and comes first when both exist.
+- **`x12sdk-generate` and `x12sdk-table` say when the output cannot hold the
+  text**, for example an accented name where the system's encoding is ASCII,
+  instead of ending in a traceback and leaving an empty file. The exit status
+  stays 1, and an existing file is left as it was.
+- **`x12sdk-validate` shows characters that standard output cannot encode as
+  escapes**, for example in a file name that is not UTF-8, instead of ending in
+  a traceback before the remaining files are checked.
 - **`x12sdk-validate` reports a path it cannot open as an invalid file** and
-  goes on to the next one, instead of ending in a traceback, for example for a
-  quoted `~/claims.837`. `x12sdk.validation.check` returns that result instead
-  of raising `OSError` or `RuntimeError`. The exit status stays 1 (#103).
+  goes on to the next one, instead of ending in a traceback.
+  `x12sdk.validation.check` returns that result instead of raising `OSError` or
+  `RuntimeError`. The exit status stays 1 (#103).
 - **`x12sdk-validate` says that a file cannot be opened or read**, with the
   system's reason, for example for a file with no read permission, instead of
   "not an X12 file" or "file not found". A missing `~/claims.837` is now "file

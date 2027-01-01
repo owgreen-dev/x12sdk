@@ -41,7 +41,7 @@ from .parsing import (
     X12UnsupportedException,
     create_parser,
 )
-from .support import is_x12_data, is_x12_file
+from .support import _path_as_read, is_x12_data, is_x12_file
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ class X12SegmentReader:
         :raise: ValueError if the x12 input is invalid
         """
         if self._allow_paths and is_x12_file(self._x12_input):
-            self._x12_stream = open(self._x12_input, "r")
+            self._x12_stream = open(_path_as_read(self._x12_input), "r")
         elif isinstance(self._x12_input, str) and is_x12_data(self._x12_input.lstrip()):
             # as check() does: whitespace before the ISA is not part of the message
             self._x12_stream = StringIO(self._x12_input.lstrip())

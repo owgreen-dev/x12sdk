@@ -3,9 +3,10 @@
 ``x12sdk-generate -o`` on an output file that cannot be written.
 
 Pinned here:
-- a quoted "~" or "$HOME" path, a "~" path for an unknown user, and a file the
-  system refuses to open are each an ordinary INVALID result, in text and in
-  JSON, with exit status 1, and every other file is still checked;
+- a file recognised as X12 that the system then refuses to open, typed with "~"
+  or "$HOME", and a "~" path for an unknown user are each an ordinary INVALID
+  result, in text and in JSON, with exit status 1, and every other file is
+  still checked;
 - an open that fails is reported with the system's reason;
 - with ``allow_paths=False`` nothing tells an existing path from a missing one;
 - an error that is not about the input still propagates from ``check``;
@@ -30,16 +31,28 @@ from x12sdk import validation
 from x12sdk.generate import cli, generate_835
 from x12sdk.validation import check
 
-NO_SUCH_FILE = os.strerror(errno.ENOENT)
+DENIED = os.strerror(errno.EACCES)
 UNKNOWN_USER = "~nosuchuser_x12sdk/a.835"
 OUTPUT_HEADER = "x12sdk-generate: the output file could not be written:"
 
-# the argument as typed -> the system's reason, where the open is what fails
+# the argument as typed -> the system's reason, where the open is what fails:
+# the fixture "refused" has the reader's open of a.835 fail
 UNOPENABLE = {
-    "~/a.835": NO_SUCH_FILE,
-    "$HOME/a.835": NO_SUCH_FILE,
+    "~/a.835": DENIED,
+    "$HOME/a.835": DENIED,
     UNKNOWN_USER: None,
 }
+
+# Run before main() in a real process. No file is certain to open for the check
+# that it is X12 and then not for the reader, so the reader's open is replaced.
+REFUSE_A835 = """
+import errno, os, x12sdk.io
+def refuse(file, *args, **kwargs):
+    if os.path.basename(file) == "a.835":
+        raise OSError(errno.EACCES, os.strerror(errno.EACCES), file)
+    return open(file, *args, **kwargs)
+x12sdk.io.open = refuse
+"""
 
 needs_permissions = pytest.mark.skipif(
     not hasattr(os, "geteuid") or os.geteuid() == 0,
@@ -74,13 +87,29 @@ def locked(work):
     directory.chmod(0o700)
 
 
-def in_process(module: str, *argv: str):
-    """The console script in a real process: (exit status, stdout, stderr)."""
+@pytest.fixture
+def refused(work, monkeypatch):
+    """a.835 is recognised as X12, and then the reader cannot open it."""
+
+    def refuse(file, *args, **kwargs):
+        if os.path.basename(file) == "a.835":
+            raise OSError(errno.EACCES, DENIED, file)
+        return open(file, *args, **kwargs)
+
+    monkeypatch.setattr("x12sdk.io.open", refuse, raising=False)
+    return work
+
+
+def in_process(module: str, *argv: str, before: str = ""):
+    """
+    The console script in a real process: (exit status, stdout, stderr).
+    ``before`` is code to run ahead of it.
+    """
     done = subprocess.run(
         [
             sys.executable,
             "-c",
-            f"import sys; from {module} import main; sys.exit(main())",
+            f"{before}\nimport sys; from {module} import main; sys.exit(main())",
             *argv,
         ],
         capture_output=True,
@@ -111,7 +140,7 @@ def assert_invalid(result, reason=None) -> None:
 
 
 @pytest.mark.parametrize("typed", list(UNOPENABLE))
-def test_check_returns_a_result_for_a_path_it_cannot_open(work, typed):
+def test_check_returns_a_result_for_a_path_it_cannot_open(refused, typed):
     assert_invalid(check(typed), UNOPENABLE[typed])
 
 
@@ -132,7 +161,7 @@ def test_check_returns_a_result_for_a_file_in_a_closed_directory(locked):
 
 
 @pytest.mark.parametrize("typed", list(UNOPENABLE))
-def test_the_other_files_are_still_reported(work, capsys, typed):
+def test_the_other_files_are_still_reported(refused, capsys, typed):
     assert validation.main(["first.835", typed, "last.835"]) == 1
 
     captured = capsys.readouterr()
@@ -143,11 +172,12 @@ def test_the_other_files_are_still_reported(work, capsys, typed):
     problems = lines[2:-1]
     assert problems
     assert all(line.startswith("  ") and line.strip() for line in problems)
+    assert (UNOPENABLE[typed] or "") in problems[0]
     assert lines[-1].startswith("last.835: valid")
 
 
 @pytest.mark.parametrize("typed", list(UNOPENABLE))
-def test_json_mode_prints_one_object_per_file(work, capsys, typed):
+def test_json_mode_prints_one_object_per_file(refused, capsys, typed):
     assert validation.main(["--json", "first.835", typed, "last.835"]) == 1
 
     captured = capsys.readouterr()
@@ -160,15 +190,19 @@ def test_json_mode_prints_one_object_per_file(work, capsys, typed):
     ]
     assert records[1]["problems"]
     assert all(problem["message"] for problem in records[1]["problems"])
+    assert (UNOPENABLE[typed] or "") in records[1]["problems"][0]["message"]
 
 
 def test_the_validate_process_reports_every_file(work):
     # the home directory is the temporary one, through HOME
-    code, out, err = in_process("x12sdk.validation", *UNOPENABLE, "last.835")
+    code, out, err = in_process(
+        "x12sdk.validation", *UNOPENABLE, "last.835", before=REFUSE_A835
+    )
     assert "Traceback" not in err
     assert (code, err) == (1, "")
     for typed in UNOPENABLE:
         assert f"{typed}: INVALID" in out.splitlines()
+    assert out.count(DENIED) == 2  # the two spellings of a.835
     assert "last.835: valid" in out
 
 

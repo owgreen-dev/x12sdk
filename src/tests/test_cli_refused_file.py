@@ -272,9 +272,9 @@ def test_the_process_exits_1_without_a_traceback(tmp_path, flags):
 def test_a_path_written_with_a_variable_or_tilde(
     tmp_path, capsys, monkeypatch, spelling, flags
 ):
-    # The reader expands the path to see that it is an X12 file, but has
-    # opened the unexpanded one, which raises FileNotFoundError. Reading the
-    # file would be as good an answer as refusing it: either is accepted, a
+    # The reader once expanded the path only to see that it is an X12 file and
+    # then failed to open it as typed. It now reads the file, which
+    # test_paths_and_encodings.py pins; here either answer is accepted, a
     # traceback is not.
     saved(tmp_path, VALID)
     for name in ("X12_TEST_DIR", "HOME", "USERPROFILE"):

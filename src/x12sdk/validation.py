@@ -31,7 +31,7 @@ from pydantic import ValidationError
 
 from .io import X12ModelReader
 from .parsing import X12ParseException
-from .support import is_x12_data, is_x12_file
+from .support import _path_as_read, is_x12_data, is_x12_file
 
 #: The exceptions reading a file can raise for bad input, as opposed to bugs.
 #: X12ParseException is the parser's own report that it could not place a
@@ -125,25 +125,24 @@ def _look_up(source: str) -> Tuple[bool, Optional[str]]:
     # never for a source that cannot be a path: expanding a null byte may raise
     if len(source) > 4096 or "\0" in source:
         return False, None
-    # expanded as is_x12_file does, then as typed: a file's own name may hold $
-    for path in (os.path.expandvars(os.path.expanduser(source)), source):
-        try:
-            mode = os.stat(path).st_mode
-        except ValueError:  # characters no path can hold
-            continue
-        except OSError as error:
-            if error.errno in _NO_SUCH_PATH:
-                continue
-            return True, error.strerror or type(error).__name__
+    path = _path_as_read(source)
+    try:
+        mode = os.stat(path).st_mode
         # only regular files: opening a FIFO or a device could block forever
-        if stat.S_ISREG(mode):
-            try:
-                with open(path, "rb") as handle:
-                    handle.read(1)
-            except OSError as error:
-                return True, error.strerror or type(error).__name__
-        return True, None
-    return False, None
+        if not stat.S_ISREG(mode):
+            return True, None
+    except ValueError:  # characters no path can hold
+        return False, None
+    except OSError as error:
+        if error.errno in _NO_SUCH_PATH:
+            return False, None
+        return True, error.strerror or type(error).__name__
+    try:
+        with open(path, "rb") as handle:
+            handle.read(1)
+    except OSError as error:
+        return True, error.strerror or type(error).__name__
+    return True, None
 
 
 def check(source: str, *, allow_paths: bool = True) -> CheckResult:
@@ -223,6 +222,21 @@ def _summary(result: CheckResult) -> str:
     return text
 
 
+def _print(line: str) -> None:
+    """Prints a line, with what standard output cannot encode shown escaped."""
+    while True:
+        try:
+            print(line)
+            return
+        except UnicodeEncodeError as error:  # a text stream has written nothing
+            # by value: the stream may have changed line ends, and so positions
+            refused = error.object[error.start : error.end]
+            escaped = refused.encode("ascii", "backslashreplace").decode("ascii")
+            if escaped == refused or refused not in line:  # nothing to escape
+                raise
+            line = line.replace(refused, escaped)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     """
     The ``x12sdk-validate`` entry point.
@@ -248,13 +262,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         result = check(path)
         all_valid = all_valid and result.valid
         if args.json:
-            print(json.dumps({"file": path, **asdict(result)}))
+            _print(json.dumps({"file": path, **asdict(result)}))
         elif result.valid:
-            print(f"{path}: valid — {_summary(result)}")
+            _print(f"{path}: valid — {_summary(result)}")
         else:
-            print(f"{path}: INVALID")
+            _print(f"{path}: INVALID")
             for problem in result.problems:
-                print(f"  {problem.where}: {problem.message}")
+                _print(f"  {problem.where}: {problem.message}")
     return 0 if all_valid else 1
 
 

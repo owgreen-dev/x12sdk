@@ -12,11 +12,13 @@ produce the same bytes for the same inputs.
 """
 
 import argparse
+import locale
 import sys
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence
 
 from .. import __version__
+from ..support import _cannot_encode, _write_to_stdout
 from . import (
     generate_270,
     generate_271,
@@ -229,9 +231,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error(str(error))
 
     if args.out:
-        try:
-            Path(args.out).write_text(interchange)
-        except OSError as error:
+        encoding = locale.getpreferredencoding(False)
+        error = _cannot_encode(interchange, encoding)
+        if not error:
+            try:
+                Path(args.out).write_text(interchange, encoding=encoding)
+            except OSError as os_error:
+                error = str(os_error)
+        if error:
             # exit status 1, as the traceback gave it
             print(
                 "x12sdk-generate: the output file could not be written:",
@@ -240,7 +247,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"  {error}", file=sys.stderr)
             return 1
     else:
-        sys.stdout.write(interchange + "\n")
+        error = _write_to_stdout(interchange + "\n")
+        if error:
+            print("x12sdk-generate: cannot write to standard output:", file=sys.stderr)
+            print(f"  {error}", file=sys.stderr)
+            return 1
     return 0
 
 

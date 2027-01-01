@@ -37,6 +37,7 @@ import csv
 import datetime
 import importlib
 import io
+import locale
 import re
 import sys
 from dataclasses import dataclass
@@ -47,7 +48,7 @@ from pydantic import ValidationError
 
 from .io import TransactionFailure, X12ModelReader
 from .parsing import X12ParseException
-from .support import _describe_refused_path
+from .support import _cannot_encode, _describe_refused_path, _write_to_stdout
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -824,26 +825,35 @@ def main(argv: Optional[List[str]] = None) -> int:
             print("  (--lenient writes the valid claims anyway)", file=sys.stderr)
         return 2
     except OSError as error:
-        # a path with an unexpanded ~ or $VAR passes the reader's existence
-        # check, which expands it, and then fails to open. The exit status
-        # stays 1, as the traceback gave it: exit statuses are covered by 3.x.
+        # the file could be opened to look at its start and then not again, or
+        # not read to its end. The exit status stays 1, as the traceback gave
+        # it: exit statuses are covered by 3.x.
         print("x12sdk-table: the file could not be read:", file=sys.stderr)
         print(f"  {error}", file=sys.stderr)
         return 1
     if args.out:
-        try:
-            with open(args.out, "w", newline="") as handle:
-                handle.write(buffer.getvalue())
-        except OSError as error:
+        encoding = locale.getpreferredencoding(False)
+        refused = _cannot_encode(buffer.getvalue(), encoding)
+        if not refused:
+            try:
+                with open(args.out, "w", newline="", encoding=encoding) as handle:
+                    handle.write(buffer.getvalue())
+            except OSError as error:
+                refused = str(error)
+        if refused:
             # exit status 1, as the traceback gave it
             print(
                 "x12sdk-table: the output file could not be written:", file=sys.stderr
             )
-            print(f"  {error}", file=sys.stderr)
+            print(f"  {refused}", file=sys.stderr)
             return 1
         print(f"{count} rows written to {args.out}", file=sys.stderr)
     else:
-        sys.stdout.write(buffer.getvalue())
+        refused = _write_to_stdout(buffer.getvalue())
+        if refused:
+            print("x12sdk-table: cannot write to standard output:", file=sys.stderr)
+            print(f"  {refused}", file=sys.stderr)
+            return 1
     if errors:
         print(f"x12sdk-table: {len(errors)} problem(s); left out:", file=sys.stderr)
         for error in errors:
