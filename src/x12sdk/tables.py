@@ -456,6 +456,7 @@ def _holds_all(model: Any, raw: Any) -> bool:
 
 
 SEGMENT_COUNT = "SE segment count"
+OUTSIDE = "left out because the part of the transaction outside the claims is invalid"
 LOST = "segments could not be placed in the loops, so this part would lose data"
 
 
@@ -503,6 +504,33 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
                 record(f"loop_2000.{i}.loop_2100.{j}", LOST, _claim_number(claim))
         return None, errors
 
+    def claim_problems(claim: Dict[str, Any]) -> List[Tuple[str, str]]:
+        """The claim's own problems, as (location in the claim, message)."""
+        try:
+            recovered = loops.Loop2100.model_validate(claim)
+        except ValidationError as error:
+            return [(p.location, p.message) for p in _problems(error)]
+        return [] if _holds_all(recovered, claim) else [("", LOST)]
+
+    def leave_out(i: int, lx: Dict[str, Any], reasons: List[str]) -> None:
+        """Names every claim of an LX that is left out, with its own problems."""
+        for j, claim in enumerate(lx.get("loop_2100") or []):
+            where = f"loop_2000.{i}.loop_2100.{j}"
+            for reason in reasons:
+                record(where, reason, _claim_number(claim))
+            for location, message in claim_problems(claim):
+                if not location and message in reasons:
+                    continue
+                record(
+                    f"{where}.{location}" if location else where,
+                    message,
+                    _claim_number(claim),
+                )
+
+    def leave_all_out() -> None:
+        for i, lx in enumerate(data.get("loop_2000") or []):
+            leave_out(i, lx, [OUTSIDE])
+
     parts: Dict[str, Any] = {}
     for name, cls in (
         ("header", loops.Header),
@@ -514,10 +542,12 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
             parts[name] = cls.model_validate(data.get(name) or {})
         except ValidationError:
             # already reported above; without it no claim row can be built
+            leave_all_out()
             return None, errors
         if not _holds_all(parts[name], data.get(name) or {}):
             # a segment with no place outside the claims: nothing is recovered
             record(name, LOST)
+            leave_all_out()
             return None, errors
 
     kept = []
@@ -530,11 +560,8 @@ def _recover_835(failure: TransactionFailure) -> Tuple[Any, List[RowError]]:
         except ValidationError as error:
             reasons = [p.message for p in _problems(error)]
         if reasons:
-            claims = lx.get("loop_2100") or []
-            for j, claim in enumerate(claims):
-                where = f"loop_2000.{i}.loop_2100.{j}"
-                record(where, reasons[0], _claim_number(claim))
-            if not claims and reasons == [LOST]:
+            leave_out(i, lx, reasons[:1])
+            if not lx.get("loop_2100") and reasons == [LOST]:
                 record(f"loop_2000.{i}", LOST)
             continue
         good = []

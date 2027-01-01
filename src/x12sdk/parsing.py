@@ -12,7 +12,10 @@ from collections import defaultdict
 from functools import lru_cache, wraps
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Callable, Dict, List, Optional, Set
+from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple, get_args
+
+from pydantic import ValidationError
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from .models import X12Delimiters, X12Segment, X12SegmentGroup, _is_list_field
 from .support import get_latest_implementation_version, parse_x12_major_version
@@ -51,6 +54,46 @@ class X12LostSegmentsException(X12ParseException):
     Raised when a transaction set closes holding fewer segments than were
     read for it: the loops had no place for some of them.
     """
+
+    #: segments the loops had a place for, when known
+    _held: Optional[int] = None
+
+
+# the message of validators.validate_segment_count
+_COUNT_ERROR = re.compile(r"SE segment count (\d+) != actual count (\d+)")
+
+
+def _segment_group(annotation: Any) -> Any:
+    """The X12SegmentGroup class inside Optional[...] or List[...]."""
+    if isinstance(annotation, type) and issubclass(annotation, X12SegmentGroup):
+        return annotation
+    for argument in get_args(annotation):
+        found = _segment_group(argument)
+        if found is not None:
+            return found
+    return None
+
+
+def _stray_segments(node: Dict, model: Any, loc: Tuple = ()) -> Iterator[Tuple]:
+    """
+    Each segment name that a part of the transaction data holds and its model
+    has no field for: the location of that part, the name, and how many times.
+    """
+    for key, value in node.items():
+        field = model.model_fields.get(key)
+        if key.endswith("_segment"):
+            # an empty value is a list a loop initializer prepared, unused
+            if field is None and value:
+                times = len(value) if isinstance(value, list) else 1
+                yield loc, key[: -len("_segment")].upper(), times
+            continue
+        inner = _segment_group(field.annotation) if field else None
+        if inner is None:
+            continue
+        for i, item in enumerate(value if isinstance(value, list) else [value]):
+            if isinstance(item, dict):
+                index = (i,) if _is_list_field(field.annotation) else ()
+                yield from _stray_segments(item, inner, (*loc, key, *index))
 
 
 def _field_equals(segment_data: Dict, field_name: str, expected: str) -> bool:
@@ -423,10 +466,16 @@ class X12Parser(ABC):
         # close transaction set and return the model
         if self._is_final_segment(segment_name):
             self._context.mark_transaction_complete()
-            model: X12SegmentGroup = self.load_model()
             # checked before the reset, so a refused set's records and count stay
             # for callers that report where the loss was
-            self._refuse_lost_segments(model, self._received)
+            try:
+                model: X12SegmentGroup = self.load_model()
+                self._refuse_lost_segments(model, self._received)
+            except (ValidationError, X12LostSegmentsException) as error:
+                named = self._name_stray_segments(error)
+                if named is None:
+                    raise
+                raise named from None
             self._received = 0
             self._context.reset_transaction()
             return model
@@ -453,6 +502,87 @@ class X12Parser(ABC):
         self._context: X12ParserContext = X12ParserContext()
         self._received: int = 0
 
+    def _name_stray_segments(self, error: Exception) -> Optional[Exception]:
+        """
+        The error for a refused set that has segments in loops with no field
+        for them: it names each one, beside the other problems found. None when
+        there is no such segment, or the transaction does not ask for this.
+
+        The type stays the one that was raised, because callers catch it: an
+        X12LostSegmentsException when SE01 matches the segments the model kept
+        and nothing else is wrong, a ValidationError otherwise.
+        """
+        model = self._transaction_model
+        if not model._names_stray_segments:
+            return None
+        data = self._context.transaction_data
+        strays = list(_stray_segments(data, model))
+        if not strays:
+            return None
+
+        found = []
+        held = None  # segments in the model, when it got as far as counting
+        if isinstance(error, X12LostSegmentsException):
+            held = error._held
+        else:
+            for problem in error.errors(include_url=False):
+                count = _COUNT_ERROR.search(problem["msg"])
+                if not count:
+                    found.append(problem)
+                    continue
+                # The model counts without the strays, and that error keeps the
+                # checks after it from running: run them with the count it has.
+                stated, held = int(count[1]), int(count[2])
+                if stated != self._received:
+                    message = (
+                        f"Value error, SE segment count {stated} != actual count "
+                        f"{self._received}"
+                    )
+                    found.append(dict(problem, msg=message))
+                se = dict(
+                    data["footer"]["se_segment"], transaction_segment_count=str(held)
+                )
+                try:
+                    model(**dict(data, footer=dict(data["footer"], se_segment=se)))
+                except ValidationError as hidden:
+                    found += hidden.errors(include_url=False)
+
+        problems = []
+        for loc, name, _ in strays:
+            part = next((p for p in reversed(loc) if isinstance(p, str)), "")
+            if part.startswith("loop_"):
+                place = f"inside loop {part[len('loop_') :].upper()}"
+            else:
+                place = f"in the {part or 'transaction set'}"
+            message = f"Value error, {name} {place} is not allowed"
+            problems.append(("value_error", loc, message))
+        if held is not None:
+            # a loop that opened twice, say, is lost without a stray segment
+            other = self._received - held - sum(times for _, _, times in strays)
+            if other > 0:
+                message = (
+                    f"Value error, {other} other segment{'s' if other != 1 else ''} "
+                    f"could not be placed in the loops"
+                )
+                problems.append(("value_error", (), message))
+        if isinstance(error, X12LostSegmentsException):
+            # each text once: the same segment can be misplaced in many claims
+            texts = dict.fromkeys(m[len("Value error, ") :] for _, _, m in problems)
+            named = X12LostSegmentsException(f"{error} {'; '.join(texts)}.")
+            named._held = held
+            return named
+        problems += [(p["type"], p["loc"], p["msg"]) for p in found]
+        return ValidationError.from_exception_data(
+            model.__name__,
+            [
+                InitErrorDetails(
+                    type=PydanticCustomError(kind, message), loc=loc, input=None
+                )
+                for kind, loc, message in problems
+            ],
+            hide_input=True,
+        )
+
     @staticmethod
     def _refuse_lost_segments(model: X12SegmentGroup, received: int) -> None:
         """
@@ -469,13 +599,15 @@ class X12Parser(ABC):
         placed = model.footer.se_segment.transaction_segment_count
         if received != placed:
             lost = received - placed
-            raise X12LostSegmentsException(
+            lost_segments = X12LostSegmentsException(
                 f"{lost} segment{'s' if lost != 1 else ''} of the transaction "
                 f"set could not be placed in its loops, so the set would lose data: "
                 f"{received} segments were read but the model holds {placed}. "
                 f"The file is malformed, for example an HL segment is missing "
                 f"or segments are out of order."
             )
+            lost_segments._held = placed
+            raise lost_segments
 
 
 def _transaction_module(

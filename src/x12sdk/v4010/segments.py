@@ -201,6 +201,8 @@ class BprSegment(X12Segment):
         """
         Validates the required fields for electronic transactions
         """
+        if not isinstance(values, dict):
+            return values
         payment_code = values.get("payment_method_code")
 
         if payment_code not in ("ACH", "BOP", "FWT"):
@@ -2736,8 +2738,7 @@ class RdmSegment(X12Segment):
     def validate_remittance_destination(cls, values):
         """Validates that appropriate fields are populated"""
         if not isinstance(values, dict):
-            # a repeated RDM segment arrives as a list
-            raise ValueError("RDM segment is repeated; it may appear only once")
+            return values
         code = values.get("report_transmission_code")
 
         if code == "BM" and not values.get("name"):

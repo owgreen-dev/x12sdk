@@ -32,7 +32,7 @@ from __future__ import annotations
 import datetime
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple, get_args
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from pydantic import ValidationError
 
@@ -42,6 +42,7 @@ from .parsing import (
     X12LostSegmentsException,
     X12ParseException,
     X12Parser,
+    _segment_group,
     create_parser,
 )
 from .support import (
@@ -384,6 +385,16 @@ def _held_records(node: Any, model: Any, found: set) -> None:
                 _held_records(item, inner, found)
 
 
+# the messages that name a segment in a loop with no place for it
+_STRAY = re.compile(
+    r"\b[A-Z0-9]{2,3} (inside loop \w+ is not allowed"
+    r"|in the (header|footer) is not allowed"
+    r"|inside the LS to LE envelope in loop \w+ is not allowed"
+    r"|after LE in loop \w+: no segment may follow)"
+    r"|\b\d+ other segments? could not be placed in the loops"
+)
+
+
 def _lost_segments(parser: "_TrackingParser") -> List[_SegmentError]:
     """
     The segments that were read but that the transaction model will not
@@ -454,17 +465,6 @@ def _group_model(model: Any, loc: Sequence[Any]) -> Any:
             continue
         model = _segment_group(model.model_fields[part].annotation)
     return model
-
-
-def _segment_group(annotation: Any) -> Any:
-    """The X12SegmentGroup class inside Optional[...] or List[...]."""
-    if isinstance(annotation, type) and issubclass(annotation, X12SegmentGroup):
-        return annotation
-    for argument in get_args(annotation):
-        found = _segment_group(argument)
-        if found is not None:
-            return found
-    return None
 
 
 def _element_code(error: Dict, annotation: Any) -> str:
@@ -647,7 +647,8 @@ def _check_set(
             # A count that disagrees although SE01 matched the segments read
             # (no code 4) means the model is missing segments it was given.
             counted = [d for d in unplaced if "segment count" in d["msg"]]
-            if counted and "4" not in result.set_errors:
+            stray = [d for d in unplaced if _STRAY.search(d["msg"])]
+            if stray or (counted and "4" not in result.set_errors):
                 lost = _lost_segments(parser)
                 for found in lost:
                     _merge(result, found)
@@ -655,7 +656,7 @@ def _check_set(
                     result.set_errors.append("I5")
             # An error about a loop or the whole set has no segment to name.
             # A count error with code 4 is already reported above.
-            if any("segment count" not in d["msg"] for d in unplaced):
+            if any(d not in counted and d not in stray for d in unplaced):
                 result.set_errors.append("I5")
             break
         except X12LostSegmentsException:

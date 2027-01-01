@@ -14,6 +14,23 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ### Fixed
 - **`python -m x12sdk.cli`, `x12sdk.tables` and `x12sdk.generate.cli` run
   their commands.** They ended with status 0 and no output.
+- **A misplaced segment in an 837 is named with its loop**, "PER inside loop
+  2400 is not allowed", instead of only "SE segment count 41 != actual count
+  40", beside the other problems in the file. When `SE01` matches the segments
+  the model kept and nothing else is wrong, the error is still
+  `X12LostSegmentsException`, now with the segments named in its message; the
+  dental claim loop, which raised `ValidationError` there since 3.4.0, now
+  raises it too. The 999 still names the segment's position, and now does so
+  too for a misplaced segment in the 837 dental claim loop, in the 271 loops
+  2110 and 2120, and when `SE01` matches neither count. The check is made
+  on files: the dental `Loop2300`, created in Python with a segment it has no
+  field for, now ignores it, as other loops do.
+- **A repeated segment that may appear only once is reported as repeated**, in
+  every transaction set, instead of as "a valid dictionary".
+- **Lenient 835 reading names every claim it leaves out** when the header,
+  payer, payee or footer is invalid, not only the problem there, and lists a
+  claim's own problems beside those of its `LX`, so `errors` can hold more
+  entries.
 - **`x12sdk-validate` reports a path it cannot open as an invalid file** and
   goes on to the next one, instead of ending in a traceback, for example for a
   quoted `~/claims.837`. `x12sdk.validation.check` returns that result instead

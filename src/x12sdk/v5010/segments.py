@@ -438,8 +438,7 @@ class BprSegment(X12Segment):
         Validates the required fields for electronic transactions
         """
         if not isinstance(values, dict):
-            # a repeated BPR segment arrives as a list
-            raise ValueError("BPR segment is repeated; it may appear only once")
+            return values
 
         payment_code = values.get("payment_method_code")
 
@@ -2470,11 +2469,8 @@ class MoaSegment(X12Segment):
     @model_validator(mode="before")
     @classmethod
     def refuse_a_repeated_segment(cls, values):
-        if isinstance(values, list):
-            # a repeated MOA arrives as a list; only a list is refused, so a
-            # segment instance or dict passed in directly is untouched
-            raise ValueError("MOA segment is repeated; it may appear only once")
-        return values
+        """Kept as a public name: X12Segment makes this check for every segment."""
+        return cls._refuse_a_repeated_segment(values)
 
 
 class MpiSegment(X12Segment):
@@ -3127,8 +3123,7 @@ class RdmSegment(X12Segment):
     def validate_remittance_destination(cls, values):
         """Validates that appropriate fields are populated"""
         if not isinstance(values, dict):
-            # a repeated RDM segment arrives as a list
-            raise ValueError("RDM segment is repeated; it may appear only once")
+            return values
         code = values.get("report_transmission_code")
 
         if code == "BM" and not values.get("name"):

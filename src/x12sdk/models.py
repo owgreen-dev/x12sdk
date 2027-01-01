@@ -280,6 +280,19 @@ class X12Segment(abc.ABC, BaseModel):
 
     @model_validator(mode="before")
     @classmethod
+    def _refuse_a_repeated_segment(cls, values):
+        """
+        Names a segment that may appear only once in its loop and is repeated:
+        the parser hands it over as a list. Anything else is left to pydantic.
+        """
+        if isinstance(values, list) and len(values) > 1:
+            default = cls.model_fields["segment_name"].default
+            name = getattr(default, "value", cls.__name__)
+            raise ValueError(f"{name} segment is repeated; it may appear only once")
+        return values
+
+    @model_validator(mode="before")
+    @classmethod
     def _plain_x12_decimals(cls, values: Any) -> Any:
         if isinstance(values, dict):
             for name in _decimal_fields(cls):
@@ -417,6 +430,10 @@ class X12SegmentGroup(abc.ABC, BaseModel):
     # Pydantic applies hide_input_in_errors from the model being validated,
     # which for a parsed file is the transaction (a group), not the segment.
     model_config = ConfigDict(hide_input_in_errors=True)
+
+    #: Set on a transaction whose parser names each segment that is in a loop
+    #: with no field for it, instead of reporting only the segment count.
+    _names_stray_segments: ClassVar[bool] = False
 
     @model_validator(mode="before")
     @classmethod

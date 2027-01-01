@@ -20,6 +20,8 @@ class HealthCareClaimProfessional(ClaimSubmissionAccess, X12SegmentGroup):
     The HealthCare Claim - Professional transaction model (837)
     """
 
+    _names_stray_segments = True
+
     header: Header
     loop_1000a: Loop1000A
     loop_1000b: Loop1000B

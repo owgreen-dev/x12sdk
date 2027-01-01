@@ -67,7 +67,6 @@ from x12sdk.v5010.segments import (
     SvdSegment,
 )
 from x12sdk.validators import (
-    reject_stray_loop_segments,
     validate_duplicate_amt_codes,
 )
 
@@ -491,8 +490,6 @@ class Loop2300(X12SegmentGroup):
     loop_2310d: Optional[Loop2310D] = None
     loop_2320: Optional[List[Loop2320]] = Field(None, min_length=0, max_length=10)
     loop_2400: List[Loop2400] = Field(min_length=1, max_length=50)
-
-    _reject_stray_segments = reject_stray_loop_segments("2300")
 
     @model_validator(mode="after")
     def validate_claim_amounts(self):
