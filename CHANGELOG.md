@@ -7,9 +7,10 @@ release, 0.57.0 (June 2022); entries below describe changes made since.
 ## Unreleased
 
 ### Added
-- **`x12sdk -` reads standard input**, so a file can be piped to the command.
-  The input is only ever read as X12 text, never as a path. A file with the
-  name `-` is now `./-`.
+- **`x12sdk -`, `x12sdk-validate -` and `x12sdk-table -` read standard
+  input**, so a file can be piped to the command. The input is only ever read
+  as X12 text, never as a path. A file with the name `-` is now `./-`.
+  `x12sdk-validate` takes `-` once; a second one is a usage error, status 2.
 
 ### Fixed
 - **`python -m x12sdk.cli`, `x12sdk.tables` and `x12sdk.generate.cli` run

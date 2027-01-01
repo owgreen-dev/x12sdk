@@ -16,7 +16,7 @@ from typing import List
 from .encoding import X12JsonEncoder
 from .io import X12ModelReader, X12SegmentReader
 from .parsing import X12ParseException
-from .support import _describe_refused_path, is_x12_data
+from .support import _describe_refused_path, _read_x12_from_stdin
 from .validation import problems
 
 CLI_DESCRIPTION = """
@@ -122,19 +122,6 @@ def _parse_models(
         return models
 
 
-def _read_stdin() -> str:
-    """The text on standard input, decoded as strictly as a file is."""
-    if sys.stdin is None:  # closed by the caller
-        raise OSError("standard input is closed")
-    try:
-        text = sys.stdin.read()
-        # Python may let bytes it cannot decode through as lone surrogates
-        text.encode("utf-8")
-    except UnicodeError:
-        raise ValueError("standard input cannot be read as text") from None
-    return text
-
-
 def main() -> int:
     """
     CLI module entrypoint
@@ -147,13 +134,7 @@ def main() -> int:
 
     from_stdin = args.file == "-"
     try:
-        x12_input = args.file
-        if from_stdin:
-            x12_input = _read_stdin()
-            if not is_x12_data(x12_input):
-                raise ValueError(
-                    "standard input is not X12: X12 begins with an ISA segment"
-                )
+        x12_input = _read_x12_from_stdin() if from_stdin else args.file
         if args.segment:
             x12_data = _parse_segments(x12_input, allow_paths=not from_stdin)
         else:

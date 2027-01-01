@@ -168,6 +168,25 @@ def _write_to_stdout(text: str) -> Optional[str]:
     return None
 
 
+def _read_x12_from_stdin() -> str:
+    """
+    The X12 text on standard input, for a command given "-". It is decoded as
+    strictly as a file is, and refused when it is not X12: what is piped in is
+    never a path.
+    """
+    if sys.stdin is None:  # closed by the caller
+        raise OSError("standard input is closed")
+    try:
+        text = sys.stdin.read()
+        # Python may let bytes it cannot decode through as lone surrogates
+        text.encode("utf-8")
+    except UnicodeError:
+        raise ValueError("standard input cannot be read as text") from None
+    if not is_x12_data(text):
+        raise ValueError("standard input is not X12: X12 begins with an ISA segment")
+    return text
+
+
 def _describe_refused_path(argument: str, error: Exception) -> Optional[str]:
     """
     Says what is wrong with a command line file argument that the reader did

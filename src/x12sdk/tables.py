@@ -48,7 +48,12 @@ from pydantic import ValidationError
 
 from .io import TransactionFailure, X12ModelReader
 from .parsing import X12ParseException
-from .support import _cannot_encode, _describe_refused_path, _write_to_stdout
+from .support import (
+    _cannot_encode,
+    _describe_refused_path,
+    _read_x12_from_stdin,
+    _write_to_stdout,
+)
 
 # Spreadsheets read a cell that starts with one of these as a formula
 # (CWE-1236, CSV injection). X12 text allows =, + and - in names and
@@ -793,7 +798,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             "Reads the file locally; nothing is uploaded."
         ),
     )
-    parser.add_argument("file", help="path to an X12 835 or 837 file")
+    parser.add_argument(
+        "file", help="path to an X12 835 or 837 file, or - to read standard input"
+    )
     parser.add_argument(
         "-o", "--out", metavar="FILE", help="write here instead of standard output"
     )
@@ -810,11 +817,19 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     buffer = io.StringIO()
     errors: List[RowError] = []
+    from_stdin = args.file == "-"
+    source = "standard input" if from_stdin else "the file"
     try:
-        count = write_csv(args.file, buffer, strict=not args.lenient, errors=errors)
+        count = write_csv(
+            _read_x12_from_stdin() if from_stdin else args.file,
+            buffer,
+            allow_paths=not from_stdin,
+            strict=not args.lenient,
+            errors=errors,
+        )
     except (ValueError, KeyError, X12ParseException) as error:
-        print("x12sdk-table: the file could not be read:", file=sys.stderr)
-        refused = _describe_refused_path(args.file, error)
+        print(f"x12sdk-table: {source} could not be read:", file=sys.stderr)
+        refused = None if from_stdin else _describe_refused_path(args.file, error)
         if refused:
             print(f"  {refused}", file=sys.stderr)
         else:
@@ -828,7 +843,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         # the file could be opened to look at its start and then not again, or
         # not read to its end. The exit status stays 1, as the traceback gave
         # it: exit statuses are covered by 3.x.
-        print("x12sdk-table: the file could not be read:", file=sys.stderr)
+        print(f"x12sdk-table: {source} could not be read:", file=sys.stderr)
         print(f"  {error}", file=sys.stderr)
         return 1
     if args.out:

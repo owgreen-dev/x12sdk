@@ -14,6 +14,7 @@ line**, with fixed columns.
 x12sdk-table remit.835 -o remit.csv
 x12sdk-table claims.837 -o claims.csv
 x12sdk-table remit.835 > remit.csv              # without -o, to standard output
+x12sdk-table - < remit.835 > remit.csv          # from standard input
 ```
 
 From Python:

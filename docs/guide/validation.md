@@ -27,6 +27,10 @@ pre-submission step. `--json` prints one record per file:
 x12sdk-validate --json remit.835
 ```
 
+A `-` reads standard input, `x12sdk-validate - < remit.835`, and is shown as
+`standard input`, or as `-` in the JSON. It can be given once, beside any
+number of files.
+
 ## What is checked
 
 The file is parsed into the models for its implementation guide, and the

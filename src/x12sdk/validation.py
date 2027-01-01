@@ -31,7 +31,12 @@ from pydantic import ValidationError
 
 from .io import X12ModelReader
 from .parsing import X12ParseException
-from .support import _path_as_read, is_x12_data, is_x12_file
+from .support import (
+    _path_as_read,
+    _read_x12_from_stdin,
+    is_x12_data,
+    is_x12_file,
+)
 
 #: The exceptions reading a file can raise for bad input, as opposed to bugs.
 #: X12ParseException is the parser's own report that it could not place a
@@ -206,6 +211,15 @@ def check(source: str, *, allow_paths: bool = True) -> CheckResult:
     return CheckResult(valid=True, transactions=[_describe(m) for m in models])
 
 
+def _check_stdin() -> CheckResult:
+    """Checks the X12 text on standard input."""
+    try:
+        text = _read_x12_from_stdin()
+    except (ValueError, OSError) as error:
+        return CheckResult(valid=False, problems=problems(error))
+    return check(text, allow_paths=False)
+
+
 def _summary(result: CheckResult) -> str:
     sets = ", ".join(
         f"{t.transaction_set}, {t.implementation}"
@@ -251,22 +265,31 @@ def main(argv: Optional[List[str]] = None) -> int:
             "uploaded. Exits 1 if any file is invalid."
         ),
     )
-    parser.add_argument("files", nargs="+", metavar="FILE")
+    parser.add_argument(
+        "files",
+        nargs="+",
+        metavar="FILE",
+        help="path to an X12 file, or - to read standard input",
+    )
     parser.add_argument(
         "--json", action="store_true", help="print one JSON object per file"
     )
     args = parser.parse_args(argv)
+    if args.files.count("-") > 1:
+        parser.error("standard input (-) can be given only once")
 
     all_valid = True
     for path in args.files:
-        result = check(path)
+        from_stdin = path == "-"
+        result = _check_stdin() if from_stdin else check(path)
+        name = "standard input" if from_stdin else path
         all_valid = all_valid and result.valid
         if args.json:
             _print(json.dumps({"file": path, **asdict(result)}))
         elif result.valid:
-            _print(f"{path}: valid — {_summary(result)}")
+            _print(f"{name}: valid — {_summary(result)}")
         else:
-            _print(f"{path}: INVALID")
+            _print(f"{name}: INVALID")
             for problem in result.problems:
                 _print(f"  {problem.where}: {problem.message}")
     return 0 if all_valid else 1
